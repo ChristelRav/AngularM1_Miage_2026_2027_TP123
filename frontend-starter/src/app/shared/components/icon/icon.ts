@@ -38,7 +38,8 @@ export type IconName =
   | 'x'
   | 'send'
   | 'search'
-  | 'sliders';
+  | 'sliders'
+  | 'list-plus';
 
 /** Inline stroke icon that inherits the surrounding text color and size. */
 @Component({
@@ -205,6 +206,9 @@ export type IconName =
         @case ('sliders') {
           <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3" />
           <path d="M1 14h6M9 8h6M17 16h6" />
+        }
+        @case ('list-plus') {
+          <path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6" />
         }
         @case ('alert') {
           <circle cx="12" cy="12" r="10" />

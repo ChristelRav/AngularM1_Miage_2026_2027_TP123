@@ -70,6 +70,15 @@
               </span>
               <button
                 type="button"
+                class="btn-icon btn-ghost"
+                (click)="saveToPlaylist(track)"
+                [attr.aria-label]="'Enregistrer ' + track.title + ' dans une playlist'"
+                title="Enregistrer dans une playlist"
+              >
+                <app-icon name="list-plus" />
+              </button>
+              <button
+                type="button"
                 class="btn-icon"
                 [class.btn-ghost]="current()?.id !== track.id"
                 (click)="play(track)"

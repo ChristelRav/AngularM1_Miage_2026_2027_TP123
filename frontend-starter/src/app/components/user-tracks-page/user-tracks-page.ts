@@ -1,9 +1,14 @@
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { MatDialog } from '@angular/material/dialog';
 import { MatPaginatorIntl, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/components/icon/icon';
 import { PlaylistCoverComponent } from '../../shared/components/playlist-cover/playlist-cover';
+import {
+  SaveToPlaylistDialogComponent,
+  SaveToPlaylistDialogData,
+} from '../../shared/components/save-to-playlist-dialog/save-to-playlist-dialog';
 import { TrackPlayerComponent } from '../../shared/components/track-player/track-player';
 import { initialsOf } from '../../shared/models/friendship.model';
 import { SharedTrack } from '../../shared/models/user.model';
@@ -15,7 +20,8 @@ import { UserService } from '../../shared/services/user.service';
  * Tracks of another user visible to the signed-in user, paginated by the server: `public` ones, plus
  * `friendly` ones when the two are friends (the server decides). Reached from the search page and from
  * the friends list of the profile. Played with the existing track player (waveform + spectrum), which
- * also feeds the MilkDrop background. Read only: no delete, access or category actions here.
+ * also feeds the MilkDrop background. Each track can be saved into one of the signed-in user's
+ * playlists ("Enregistrer dans…" pop-up). No delete, access or category actions here.
  */
 @Component({
   imports: [
@@ -49,6 +55,7 @@ export class UserTracksPageComponent {
   private readonly users = inject(UserService);
   private readonly audioContext = inject(AudioContextService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly dialog = inject(MatDialog);
   private readonly route = inject(ActivatedRoute);
 
   readonly pageSizeOptions = [5, 10, 20];
@@ -145,6 +152,16 @@ export class UserTracksPageComponent {
         // The track may have been made private, or the friendship ended: refresh the list.
         this.load();
       },
+    });
+  }
+
+  /** Opens the "Enregistrer dans…" pop-up: the user's playlists, with a checkbox each. */
+  saveToPlaylist(track: SharedTrack): void {
+    this.dialog.open<SaveToPlaylistDialogComponent, SaveToPlaylistDialogData>(SaveToPlaylistDialogComponent, {
+      data: { track: { id: track.id, title: track.title } },
+      width: '420px',
+      maxWidth: '95vw',
+      autoFocus: 'first-tabbable',
     });
   }
 

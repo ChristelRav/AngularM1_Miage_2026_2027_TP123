@@ -2,10 +2,12 @@ import { provideHttpClient } from '@angular/common/http';
 import { Component, input, output, signal } from '@angular/core';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SaveToPlaylistDialogComponent } from '../../shared/components/save-to-playlist-dialog/save-to-playlist-dialog';
 import { TrackPlayerComponent } from '../../shared/components/track-player/track-player';
 import { SharedTrack, UserTracksPage } from '../../shared/models/user.model';
 import { AudioContextService } from '../../shared/services/audio-context.service';
@@ -130,6 +132,17 @@ describe('UserTracksPageComponent', () => {
     fixture.detectChanges();
     expect(element.querySelector('.now-text b')?.textContent).toBe('Funk');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1');
+  });
+
+  it('opens the "Enregistrer dans…" pop-up for the chosen track', () => {
+    expectList(1).flush(page([track('t1', 'Blues en La'), track('t2', 'Funk')]));
+    fixture.detectChanges();
+    const open = vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({} as never);
+    element.querySelector<HTMLButtonElement>('[aria-label="Enregistrer Funk dans une playlist"]')!.click();
+    expect(open).toHaveBeenCalledWith(
+      SaveToPlaylistDialogComponent,
+      expect.objectContaining({ data: { track: { id: 't2', title: 'Funk' } } }),
+    );
   });
 
   it('shows a clear message when the user does not exist', () => {

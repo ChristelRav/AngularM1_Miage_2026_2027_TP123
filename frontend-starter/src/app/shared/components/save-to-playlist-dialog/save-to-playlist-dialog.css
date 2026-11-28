@@ -1,0 +1,51 @@
+.hint { margin: 0; color: var(--muted); }
+.error { margin: 0 0 0.75rem; }
+
+.track-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  overflow: hidden;
+  font-size: 0.85rem;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Playlists with a checkbox each ---------- */
+.playlists { display: grid; gap: 0.15rem; margin: 0; padding: 0; list-style: none; }
+.playlist {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0.55rem 0.6rem;
+  font-weight: 400;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.playlist:hover { background: var(--surface-hover); }
+.playlist.pending { opacity: 0.6; cursor: progress; }
+.playlist input[type='checkbox'] {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--primary-fg);
+  cursor: inherit;
+}
+.playlist input[type='checkbox']:focus-visible { outline: 2px solid var(--primary-fg); outline-offset: 2px; }
+.name { flex: 1; min-width: 0; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+.playlist small { flex-shrink: 0; font-size: 0.75rem; color: var(--muted); }
+
+/* ---------- New playlist ---------- */
+.new { margin-top: 0.75rem; padding: 0.45rem 0.8rem; font-size: 0.85rem; }
+.create { display: grid; gap: 0.35rem; margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
+.create label { margin: 0; font-size: 0.85rem; }
+.create-row { display: flex; gap: 0.5rem; }
+.create-row input { flex: 1; min-width: 0; }
+.create-row button { flex-shrink: 0; }
+.field-error { margin: 0; }

@@ -1,0 +1,61 @@
+<h2 mat-dialog-title>Enregistrer dans…</h2>
+<mat-dialog-content>
+  <p class="track-name" [title]="data.track.title"><app-icon name="music" />{{ data.track.title }}</p>
+
+  @if (error(); as message) {
+    <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+  }
+  @if (loading()) {
+    <p class="hint">Chargement de vos playlists…</p>
+  } @else if (!error()) {
+    <ul class="playlists" aria-label="Vos playlists">
+      @for (playlist of items(); track playlist.id) {
+        @let pending = pendingIds().has(playlist.id);
+        <li>
+          <label class="playlist" [class.pending]="pending">
+            <input
+              type="checkbox"
+              [checked]="contains(playlist)"
+              [disabled]="pending"
+              (click)="toggle(playlist, $event)"
+              [attr.aria-busy]="pending"
+            />
+            <span class="name" [title]="playlist.name">{{ playlist.name }}</span>
+            <small>{{ playlist.trackCount }} musique{{ playlist.trackCount > 1 ? 's' : '' }}</small>
+          </label>
+        </li>
+      } @empty {
+        <li class="hint">Vous n’avez encore aucune playlist. Créez-en une ci-dessous.</li>
+      }
+    </ul>
+  }
+
+  @if (creating()) {
+    <form class="create" (submit)="$event.preventDefault(); create()">
+      <label for="new-playlist-name">Nom de la playlist</label>
+      <div class="create-row">
+        <input
+          id="new-playlist-name"
+          [formControl]="name"
+          [attr.maxlength]="maxLength"
+          placeholder="Par exemple : Mes découvertes"
+          autocomplete="off"
+          [attr.aria-invalid]="name.touched && name.invalid"
+        />
+        <button type="submit" [disabled]="submitting()">
+          {{ submitting() ? 'Création…' : 'Créer' }}
+        </button>
+      </div>
+      @if (name.touched && name.invalid) {
+        <p class="field-error">Donnez un nom à la playlist ({{ maxLength }} caractères maximum).</p>
+      }
+    </form>
+  } @else if (!loading()) {
+    <button type="button" class="btn-ghost new" (click)="openCreate()">
+      <app-icon name="list-plus" />Nouvelle playlist
+    </button>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button type="button" class="btn-ghost" mat-dialog-close>Fermer</button>
+</mat-dialog-actions>

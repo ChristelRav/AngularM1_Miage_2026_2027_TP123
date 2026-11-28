@@ -116,7 +116,7 @@ test(
       assert.equal(
         (await call("alice", "POST", `/api/playlists/${id}/tracks`, { trackId: chloeTrack })).status,
         404,
-        "musique d'un autre utilisateur",
+        "musique privée d'un autre utilisateur",
       );
       await call("alice", "POST", `/api/playlists/${id}/tracks`, { trackId: a2 });
       const detail = await json(await call("alice", "GET", `/api/playlists/${id}`));

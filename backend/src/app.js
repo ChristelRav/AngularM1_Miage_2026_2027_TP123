@@ -194,6 +194,29 @@ async function findVisibleOwner(req, res) {
   return { owner, isFriend, acces };
 }
 
+/**
+ * Règle de visibilité d'une piste pour un utilisateur, préparée en 2 requêtes
+ * (ses amis + les accès) puis appliquée à autant de pistes que nécessaire :
+ * ses propres pistes, les pistes « public », et les pistes « friendly » de ses amis.
+ * Retourne une fonction (track) => boolean ; la piste doit contenir ownerId et accesId.
+ */
+async function trackVisibilityFor(viewerId) {
+  const [friendIds, acces] = await Promise.all([
+    friendIdsOf(viewerId),
+    Acces.find({ accesName: { $in: FRIEND_VISIBLE_ACCES } }).select("_id accesName"),
+  ]);
+  const idOf = (name) => String(acces.find((item) => item.accesName === name)?._id ?? "");
+  const publicId = idOf("public");
+  const friendlyId = idOf("friendly");
+  return (track) => {
+    const ownerId = String(track.ownerId);
+    const accesId = String(track.accesId ?? "");
+    if (ownerId === String(viewerId)) return true;
+    if (publicId && accesId === publicId) return true;
+    return Boolean(friendlyId) && accesId === friendlyId && friendIds.has(ownerId);
+  };
+}
+
 /** Vérifie et nettoie le nom d'une playlist. Retourne { name } ou { error }. */
 function parsePlaylistName(raw) {
   const name = typeof raw === "string" ? raw.trim() : "";
@@ -256,10 +279,16 @@ async function publicPlaylists(playlists, viewerId, { withTracks = false } = {})
   const tracksById = new Map(tracks.map((track) => [track.id, track]));
   const owners = await User.find({ _id: { $in: playlists.map((playlist) => playlist.ownerId) } }).select("name");
   const ownersById = new Map(owners.map((owner) => [owner.id, owner.name]));
+  const canSee = await trackVisibilityFor(viewerId);
 
   return playlists.map((playlist) => {
     const isOwner = String(playlist.ownerId) === String(viewerId);
-    const playlistTracks = playlist.trackIds.map((id) => tracksById.get(String(id))).filter(Boolean);
+    // Les pistes du propriétaire suivent les droits de la playlist (comme avant) ; celles d'autres
+    // utilisateurs ne sont montrées que si le lecteur a lui-même le droit de les écouter
+    // (une piste devenue privée, ou d'un ancien ami, disparaît de la liste).
+    const playlistTracks = playlist.trackIds
+      .map((id) => tracksById.get(String(id)))
+      .filter((track) => track && (String(track.ownerId) === String(playlist.ownerId) || canSee(track)));
     // Fichiers servis par les routes de la playlist : elles marchent aussi pour les invités.
     const fileUrl = (track, file) => `/api/playlists/${playlist.id}/tracks/${track.id}/${file}`;
     return {
@@ -1370,9 +1399,11 @@ export function createApp() {
         console.warn(`[playlists] Identifiant de piste invalide pour ${access.playlist.id}`);
         return res.status(400).json({ message: "Identifiant de musique invalide" });
       }
-      // La musique doit exister et appartenir au propriétaire de la playlist.
-      if (!(await Track.exists({ _id: trackId, ownerId: req.auth.sub }))) {
-        console.warn(`[playlists] Piste ${trackId} inconnue pour ${req.auth.sub}`);
+      // La musique doit exister et être écoutable par le propriétaire : la sienne, une musique
+      // « public », ou « friendly » d'un ami. Une musique privée d'un autre utilisateur : 404.
+      const track = await Track.findById(trackId).select("ownerId accesId");
+      if (!track || !(await trackVisibilityFor(req.auth.sub))(track)) {
+        console.warn(`[playlists] Piste ${trackId} inconnue ou non visible pour ${req.auth.sub}`);
         return res.status(404).json({ message: "Musique inconnue" });
       }
       // Condition « pas encore présente » + $push dans la même requête : pas de doublon possible.
@@ -1430,11 +1461,13 @@ export function createApp() {
       const access = await findPlaylistFor(req, res, { ownerOnly: false });
       if (!access) return;
       const inPlaylist = access.playlist.trackIds.some((id) => String(id) === trackId);
-      const track = inPlaylist
-        ? await Track.findOne({ _id: trackId, ownerId: access.playlist.ownerId }).select(
-            "+storedName +coverStoredName",
-          )
-        : null;
+      const found = inPlaylist ? await Track.findById(trackId).select("+storedName +coverStoredName") : null;
+      // Piste du propriétaire : droits de la playlist. Piste d'un autre utilisateur : il faut que
+      // la personne qui écoute ait elle-même le droit de l'écouter (un partage ne la fait pas fuiter).
+      const allowed =
+        found &&
+        (String(found.ownerId) === String(access.playlist.ownerId) || (await trackVisibilityFor(req.auth.sub))(found));
+      const track = allowed ? found : null;
       const storedName = file === "audio" ? track?.storedName : track?.coverStoredName;
       if (!storedName) {
         console.warn(`[playlists] ${file} de ${trackId} indisponible dans ${access.playlist.id}`);
