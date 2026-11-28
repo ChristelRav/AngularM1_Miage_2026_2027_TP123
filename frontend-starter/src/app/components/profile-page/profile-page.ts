@@ -1,5 +1,6 @@
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/components/icon/icon';
 import { Friend, Friendship, initialsOf } from '../../shared/models/friendship.model';
 import { ShortDatePipe } from '../../shared/pipes/track-format.pipes';
@@ -8,7 +9,7 @@ import { FriendshipService } from '../../shared/services/friendship.service';
 import { httpErrorMessage } from '../../shared/utils/http-error';
 
 @Component({
-  imports: [ReactiveFormsModule, IconComponent, ShortDatePipe],
+  imports: [ReactiveFormsModule, RouterLink, IconComponent, ShortDatePipe],
   templateUrl: './profile-page.html',
   styleUrl: './profile-page.css',
 })

@@ -18,7 +18,7 @@ interface SidebarSection {
 }
 
 /**
- * Main navigation of the signed-in user, in three sections. Profile, theme, visualizer switch and
+ * Main navigation of the signed-in user, in four sections. Profile, theme, visualizer switch and
  * logout stay in the top bar and are not repeated here.
  */
 @Component({
@@ -56,6 +56,11 @@ export class SidebarComponent {
       ],
     },
     {
+      id: 'search',
+      title: 'Recherche',
+      links: [{ path: '/search', label: 'Rechercher', icon: 'search' }],
+    },
+    {
       id: 'library',
       title: 'Bibliothèque',
       links: [
@@ -68,7 +73,6 @@ export class SidebarComponent {
       id: 'tools',
       title: 'Outils',
       links: [
-        { path: '/visualizer', label: 'Visualiseur audio', icon: 'audio-waveform' },
         { path: '/music-lab', label: 'Music Lab', icon: 'flask' },
       ],
     },

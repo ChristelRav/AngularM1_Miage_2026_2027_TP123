@@ -7,7 +7,7 @@ import { SidebarComponent } from './sidebar';
 @Component({ template: '' })
 class EmptyPageComponent {}
 
-const PATHS = ['discover', 'dashboard', 'tracks', 'playlists', 'albums', 'visualizer', 'music-lab'];
+const PATHS = ['discover', 'dashboard', 'search', 'tracks', 'playlists', 'albums', 'music-lab'];
 
 describe('SidebarComponent', () => {
   let fixture: ComponentFixture<SidebarComponent>;
@@ -25,15 +25,16 @@ describe('SidebarComponent', () => {
 
   const activeLinks = () => [...element.querySelectorAll<HTMLAnchorElement>('a.active')];
 
-  it('groups the pages in the three sections', () => {
+  it('groups the pages in the four sections', () => {
     const sections = [...element.querySelectorAll('.section')].map((section) => ({
       title: section.querySelector('.section-title')?.textContent?.trim(),
       links: [...section.querySelectorAll('.link-label')].map((label) => label.textContent?.trim()),
     }));
     expect(sections).toEqual([
       { title: 'Accueil', links: ['Découvrir', 'Dashboard'] },
+      { title: 'Recherche', links: ['Rechercher'] },
       { title: 'Bibliothèque', links: ['Backing Tracks', 'Playlists', 'Albums'] },
-      { title: 'Outils', links: ['Visualiseur audio', 'Music Lab'] },
+      { title: 'Outils', links: ['Music Lab'] },
     ]);
     // Profile, theme and logout stay in the top bar only.
     expect(element.textContent).not.toMatch(/Profil|Déconnexion|sombre/);

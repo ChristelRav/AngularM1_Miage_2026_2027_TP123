@@ -64,3 +64,24 @@ h3 { margin: 1.4rem 0 0.5rem; font-size: 0.95rem; }
 @media (max-width: 560px) {
   .send-form { flex-direction: column; align-items: stretch; }
 }
+
+/* Link to the friend's visible tracks (user-tracks-page, /users/:id). */
+.friend-music {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.82rem;
+  text-decoration: none;
+  color: var(--primary-soft-fg);
+  background: var(--primary-soft);
+  border-radius: 999px;
+  transition: filter 0.15s;
+}
+.friend-music:hover { filter: brightness(0.95); }
+.friend-music:focus-visible { outline: 2px solid var(--primary-soft-fg); outline-offset: 2px; }
+@media (max-width: 480px) {
+  .friend-music span { display: none; }
+  .friend-music { padding: 0.45rem; }
+}

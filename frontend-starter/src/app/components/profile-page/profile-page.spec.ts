@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ProfilePageComponent } from './profile-page';
 
@@ -23,7 +24,8 @@ describe('ProfilePageComponent friends', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [ProfilePageComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      // provideRouter: each friend has a RouterLink to their shared tracks.
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     fixture = TestBed.createComponent(ProfilePageComponent);
     httpTesting = TestBed.inject(HttpTestingController);
@@ -38,6 +40,10 @@ describe('ProfilePageComponent friends', () => {
 
   it('lists the friends from the API', () => {
     expect([...element.querySelectorAll('.people b')].map((b) => b.textContent)).toEqual(['Lucas Bernard']);
+    // Each friend links to the page of their shared tracks.
+    const link = element.querySelector<HTMLAnchorElement>('a.friend-music');
+    expect(link?.getAttribute('href')).toBe('/users/u1');
+    expect(link?.getAttribute('aria-label')).toBe('Voir les musiques de Lucas Bernard');
   });
 
   it('sends a friend request by email from the form, then reloads the lists', () => {

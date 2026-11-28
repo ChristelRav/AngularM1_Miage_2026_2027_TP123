@@ -88,8 +88,12 @@ export class TracksPageComponent implements OnDestroy {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly audioUrl = signal('');
-  /** Id of the track loaded in the <audio> player, shown inside that track's card. */
-  readonly playingTrackId = signal<string | null>(null);
+  /**
+   * Track loaded in the player. Kept by value and shown in a "now playing" card outside the list,
+   * so that reloading the list or changing page never destroys the player (nor the visualizer source).
+   */
+  readonly playingTrack = signal<Track | null>(null);
+  readonly playingTrackId = computed(() => this.playingTrack()?.id ?? null);
   readonly title = new FormControl('', { nonNullable: true });
   readonly file = signal<File | null>(null);
   readonly cover = signal<File | null>(null);
@@ -158,9 +162,6 @@ export class TracksPageComponent implements OnDestroy {
     this.service.list(this.page(), this.limit()).subscribe({
       next: (response) => {
         console.debug('[TracksPage] Pistes chargées', response.items.length);
-        // The player lives inside its card: if that card is no longer listed, stop playback.
-        const playingId = this.playingTrackId();
-        if (playingId && !response.items.some((track) => track.id === playingId)) this.stopPlaybackOf(playingId);
         this.tracks.set(response.items);
         this.loadCovers(response.items, coverLoadVersion);
         this.page.set(response.page);
@@ -312,7 +313,7 @@ export class TracksPageComponent implements OnDestroy {
   }
 
   play(track: Track): void {
-    // Already loaded in its card: play / pause is handled by the player itself.
+    // Already loaded: play / pause is handled by the player itself.
     if (this.playingTrackId() === track.id) return;
     // Unlocked now, during the click: after the download, the browser would keep the audio graph silent.
     this.audioContext.unlock();
@@ -322,7 +323,7 @@ export class TracksPageComponent implements OnDestroy {
         const previousUrl = this.audioUrl();
         if (previousUrl) URL.revokeObjectURL(previousUrl);
         this.audioUrl.set(URL.createObjectURL(blob));
-        this.playingTrackId.set(track.id);
+        this.playingTrack.set(track);
       },
       error: (error) => console.error('[TracksPage] Lecture impossible', error),
     });
@@ -377,7 +378,13 @@ export class TracksPageComponent implements OnDestroy {
     if (this.playingTrackId() !== trackId) return;
     URL.revokeObjectURL(this.audioUrl());
     this.audioUrl.set('');
-    this.playingTrackId.set(null);
+    this.playingTrack.set(null);
+  }
+
+  /** "Stop" button of the now playing card. */
+  stopPlayback(): void {
+    const id = this.playingTrackId();
+    if (id) this.stopPlaybackOf(id);
   }
 
   /** Reloads the current page, or the previous one if its last card was just removed. */

@@ -1,14 +1,15 @@
 <!--
-  Gradient map: luminance of each pixel (boosted ×1.5, MilkDrop frames are mostly dark), then a
-  lookup table per channel filled from the --viz-* colors.
+  Gradient map: luminance of each pixel (Rec. 709 weights, summing to 1), then a lookup table per
+  channel filled from the --viz-* colors. No boost: MilkDrop waves are bright neon, and a ×1.5 gain
+  pushed them all past the top of the table, so every wave became one flat gold / cream color.
 -->
 <svg class="filters" focusable="false">
   <filter id="gpc-visualizer-palette" color-interpolation-filters="sRGB">
     <feColorMatrix
       type="matrix"
-      values="0.319 1.073 0.108 0 0
-              0.319 1.073 0.108 0 0
-              0.319 1.073 0.108 0 0
+      values="0.2126 0.7152 0.0722 0 0
+              0.2126 0.7152 0.0722 0 0
+              0.2126 0.7152 0.0722 0 0
               0 0 0 1 0"
     />
     <feComponentTransfer #transfer>

@@ -85,6 +85,8 @@ export class TrackPlayerComponent {
       this.analyser.smoothingTimeConstant = 0.8;
       this.frequencies = new Uint8Array(this.analyser.frequencyBinCount);
       this.source.connect(this.analyser).connect(context.destination);
+      // Autoplay may have fired `play` before this graph existed: hand the source to the visualizer now.
+      if (!this.audio().nativeElement.paused) this.onPlay();
 
       const canvas = this.waveform().nativeElement;
       const observer = new ResizeObserver(() => this.width.set(canvas.clientWidth));

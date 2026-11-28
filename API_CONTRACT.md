@@ -11,6 +11,10 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | POST | `/auth/login` | `{email,password}` | `200 {token,user}` |
 | GET | `/users/me` | JWT | `200 User` |
 | PUT | `/users/me` | `{name}` + JWT | `200 User` |
+| GET | `/users/search?q=clara` | JWT | `200 UserSearchResult[]`, utilisateurs dont le nom contient `q` |
+| GET | `/users/:userId/tracks?page=1&limit=5` | JWT | `200 UserTracksPage` : pistes visibles de l'utilisateur (`public`, plus `friendly` si ami) |
+| GET | `/users/:userId/tracks/:trackId/audio` | JWT | flux audio d'une piste visible |
+| GET | `/users/:userId/tracks/:trackId/cover` | JWT | image de couverture d'une piste visible |
 | GET | `/acces` | JWT | `200 Acces[]`, triés par nom |
 | POST | `/acces` | `{accesName}` + JWT | `201 Acces` |
 | GET | `/tracks?page=1&limit=5` | JWT | `Page<Track>` |
@@ -73,6 +77,25 @@ Collection `friendships` : `{_id, user1Id, user2Id, requestedBy, status, created
 - `GET /friendships/received` : demandes `PENDING` dont l'utilisateur est le destinataire, les plus récentes d'abord (utilisées par la cloche de notification). `GET /friendships/sent` : demandes `PENDING` envoyées par l'utilisateur.
 - `PATCH /friendships/:id/accept` et `PATCH /friendships/:id/reject` : sans corps. Seul le **destinataire** d'une demande `PENDING` peut y répondre. Erreurs : `400` identifiant invalide ; `401` ; `403` l'expéditeur tente de répondre à sa propre demande ; `404` demande inconnue ou dont l'utilisateur ne fait pas partie ; `409` demande déjà traitée.
 - `GET /friends` : relations `ACCEPTED` de l'utilisateur, triées de la plus récente à la plus ancienne.
+
+### Recherche d'utilisateurs et musiques visibles
+
+**Recherche.** `GET /users/search?q=<texte>` renvoie au plus 20 utilisateurs dont le **nom** contient `q`, sans tenir compte des majuscules, triés par nom. L'utilisateur connecté n'en fait jamais partie. `q` est échappé avant d'être utilisé dans l'expression régulière : `.*` est cherché littéralement. `UserSearchResult` : `{id, name, email, isFriend}`, où `isFriend` vaut `true` si une `Friendship` `ACCEPTED` existe. Cette route renvoie l'**email** des utilisateurs trouvés, pour distinguer deux homonymes : tout utilisateur connecté peut donc lire l'email des comptes qu'il recherche. Erreurs : `400` si `q` (après suppression des espaces) fait moins de 2 ou plus de 50 caractères ; `401`.
+
+**Musiques visibles.** Un utilisateur peut parcourir et écouter les pistes d'un autre utilisateur. **C'est le serveur qui décide** ce qui est visible, selon la relation entre les deux :
+
+| Accès de la piste | Un ami (`Friendship` `ACCEPTED`) | Un autre utilisateur |
+|---|---|---|
+| `public` | visible | visible |
+| `friendly` | visible | non visible (`404` sur ses fichiers) |
+| `privé` | jamais visible | jamais visible |
+
+Les routes `/tracks/...` restent réservées au propriétaire. La lecture passe par les routes `/users/:userId/tracks/...`, qui recalculent la relation **à chaque requête** : en perdant l'amitié, on perd immédiatement l'accès aux pistes `friendly`.
+
+`UserTracksPage` (réponse) : `{user: {id, name, isFriend}, items: SharedTrack[], page, limit, total, pages}`. `SharedTrack` : `{id, title, originalName, mimeType, size, createdAt, accesName, categories, coverUrl, audioUrl}`, où `accesName` vaut `public` ou `friendly`, `coverUrl` vaut `null` sans couverture, et `coverUrl`/`audioUrl` sont des URL `/api/users/:userId/tracks/:trackId/cover|audio`. Le nom de stockage des fichiers n'est jamais renvoyé.
+
+- `GET /users/:userId/tracks` : paramètres `page` (défaut 1) et `limit` (défaut 5, maximum 20), pistes les plus récentes d'abord. Erreurs : `400` « Identifiant d'utilisateur invalide » ; `400` si `:userId` est l'utilisateur connecté (ses pistes sont dans `GET /tracks`) ; `401` ; `404` « Utilisateur inconnu ».
+- `GET /users/:userId/tracks/:trackId/audio|cover` : mêmes erreurs, plus `400` identifiant de piste invalide, et `404` « Piste inconnue » / « Couverture inconnue » si la piste n'existe pas, n'appartient pas à cet utilisateur, n'est pas visible (privée, ou `friendly` sans amitié) ou n'a pas de couverture. La réponse est la même dans tous ces cas. `404` si le dernier segment n'est ni `audio` ni `cover`.
 
 ### Playlists
 

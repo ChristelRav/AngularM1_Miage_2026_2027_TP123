@@ -140,6 +140,58 @@ async function friendIdsOf(userId) {
   return new Set(friendships.map((friendship) => String(friendship.otherUserId(userId))));
 }
 
+/**
+ * Accès visibles par un autre utilisateur, selon la relation avec le propriétaire :
+ * un ami (Friendship ACCEPTED) voit « public » et « friendly », les autres seulement
+ * « public ». Une piste « privé » n'est jamais visible.
+ */
+const PUBLIC_ACCES = ["public"];
+const FRIEND_VISIBLE_ACCES = ["public", "friendly"];
+
+/** Longueur de la recherche d'utilisateurs, et nombre maximal de résultats. */
+const USER_SEARCH_MIN = 2;
+const USER_SEARCH_MAX = 50;
+const USER_SEARCH_LIMIT = 20;
+
+/** Échappe une saisie utilisateur avant de l'utiliser dans une expression régulière MongoDB. */
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Charge l'utilisateur :userId et ce que l'utilisateur connecté peut voir de lui.
+ * C'est le serveur qui décide : la réponse dépend de l'amitié, jamais du client.
+ * Retourne { owner, isFriend, acces } (acces = documents Acces visibles), ou null
+ * quand la réponse d'erreur est déjà envoyée : 400 identifiant invalide ou soi-même,
+ * 404 utilisateur inconnu.
+ */
+async function findVisibleOwner(req, res) {
+  const me = req.auth.sub;
+  const { userId } = req.params;
+  if (!mongoose.isValidObjectId(userId)) {
+    console.warn(`[users] Identifiant d'utilisateur invalide : ${userId}`);
+    res.status(400).json({ message: "Identifiant d'utilisateur invalide" });
+    return null;
+  }
+  if (userId === me) {
+    console.warn(`[users] ${me} a demandé ses propres pistes partagées`);
+    res.status(400).json({ message: "Vos propres musiques sont dans votre bibliothèque" });
+    return null;
+  }
+
+  const owner = await User.findById(userId).select("name");
+  if (!owner) {
+    console.warn(`[users] Utilisateur inconnu : ${userId}`);
+    res.status(404).json({ message: "Utilisateur inconnu" });
+    return null;
+  }
+  const isFriend = (await friendIdsOf(me)).has(userId);
+  const acces = await Acces.find({ accesName: { $in: isFriend ? FRIEND_VISIBLE_ACCES : PUBLIC_ACCES } }).select(
+    "_id accesName",
+  );
+  return { owner, isFriend, acces };
+}
+
 /** Vérifie et nettoie le nom d'une playlist. Retourne { name } ou { error }. */
 function parsePlaylistName(raw) {
   const name = typeof raw === "string" ? raw.trim() : "";
@@ -472,6 +524,39 @@ export function createApp() {
       res.json(user.toPublic());
     } catch (error) {
       console.error("[user] Erreur de mise à jour du profil", error);
+      next(error);
+    }
+  });
+
+  /**
+   * Recherche d'utilisateurs par nom (sans tenir compte des majuscules), pour
+   * trouver une personne et écouter ses musiques publiques. L'utilisateur connecté
+   * n'est jamais dans les résultats. `isFriend` indique une amitié acceptée.
+   */
+  app.get("/api/users/search", auth, async (req, res, next) => {
+    try {
+      const me = req.auth.sub;
+      const query = typeof req.query.q === "string" ? req.query.q.trim() : "";
+      if (query.length < USER_SEARCH_MIN || query.length > USER_SEARCH_MAX) {
+        console.warn(`[users] Recherche refusée pour ${me} : ${query.length} caractère(s)`);
+        return res.status(400).json({
+          message: `La recherche doit contenir entre ${USER_SEARCH_MIN} et ${USER_SEARCH_MAX} caractères`,
+        });
+      }
+
+      const [users, friendIds] = await Promise.all([
+        User.find({ _id: { $ne: me }, name: { $regex: escapeRegex(query), $options: "i" } })
+          .sort({ name: 1 })
+          .limit(USER_SEARCH_LIMIT)
+          .select("name email"),
+        friendIdsOf(me),
+      ]);
+      console.log(`[users] Recherche par ${me} : ${users.length} résultat(s)`);
+      res.json(
+        users.map((user) => ({ id: user.id, name: user.name, email: user.email, isFriend: friendIds.has(user.id) })),
+      );
+    } catch (error) {
+      console.error("[users] Erreur de recherche d'utilisateurs", error);
       next(error);
     }
   });
@@ -1004,6 +1089,105 @@ export function createApp() {
       res.json(friends);
     } catch (error) {
       console.error("[friends] Erreur de lecture de la liste d'amis", error);
+      next(error);
+    }
+  });
+
+  /**
+   * Pistes d'un autre utilisateur visibles par l'utilisateur connecté, paginées et
+   * triées de la plus récente à la plus ancienne : « public » pour tous, plus
+   * « friendly » si les deux sont amis. Les fichiers sont servis par la route
+   * suivante, qui refait les mêmes vérifications à chaque requête.
+   */
+  app.get("/api/users/:userId/tracks", auth, async (req, res, next) => {
+    try {
+      const visible = await findVisibleOwner(req, res);
+      if (!visible) return;
+      const { owner, isFriend, acces } = visible;
+
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
+      const accesNames = new Map(acces.map((item) => [String(item._id), item.accesName]));
+      const filter = { ownerId: owner._id, accesId: { $in: acces.map((item) => item._id) } };
+
+      const [items, total] = await Promise.all([
+        Track.find(filter)
+          .sort({ createdAt: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .select("+coverStoredName")
+          .lean(),
+        Track.countDocuments(filter),
+      ]);
+      const categoriesByTrack = await categoriesForTracks(items);
+      const fileUrl = (track, file) => `/api/users/${owner.id}/tracks/${String(track._id)}/${file}`;
+
+      console.log(
+        `[users] ${items.length} piste(s) de ${owner.id} envoyée(s) à ${req.auth.sub} (page ${page}, ami : ${isFriend})`,
+      );
+      res.json({
+        user: { id: owner.id, name: owner.name, isFriend },
+        items: items.map((track) => ({
+          id: String(track._id),
+          title: track.title,
+          originalName: track.originalName,
+          mimeType: track.mimeType,
+          size: track.size,
+          createdAt: track.createdAt,
+          accesName: accesNames.get(String(track.accesId)),
+          categories: categoriesByTrack.get(String(track._id)) ?? [],
+          coverUrl: track.coverStoredName ? fileUrl(track, "cover") : null,
+          audioUrl: fileUrl(track, "audio"),
+        })),
+        page,
+        limit,
+        total,
+        pages: Math.max(1, Math.ceil(total / limit)),
+      });
+    } catch (error) {
+      console.error("[users] Erreur de lecture des pistes d'un utilisateur", error);
+      next(error);
+    }
+  });
+
+  /** Audio ou pochette d'une piste d'un autre utilisateur, seulement si elle est visible (voir ci-dessus). */
+  app.get("/api/users/:userId/tracks/:trackId/:file", auth, async (req, res, next) => {
+    try {
+      const { trackId, file } = req.params;
+      // Express 5 n'accepte plus de motif dans le chemin : seuls « audio » et « cover » existent.
+      if (!["audio", "cover"].includes(file)) {
+        return res.status(404).json({ message: "Ressource inconnue" });
+      }
+      const visible = await findVisibleOwner(req, res);
+      if (!visible) return;
+      if (!mongoose.isValidObjectId(trackId)) {
+        console.warn(`[users] Identifiant de piste invalide : ${trackId}`);
+        return res.status(400).json({ message: "Identifiant de piste invalide" });
+      }
+
+      const track = await Track.findOne({
+        _id: trackId,
+        ownerId: visible.owner._id,
+        accesId: { $in: visible.acces.map((item) => item._id) },
+      }).select("+storedName +coverStoredName");
+      const storedName = file === "audio" ? track?.storedName : track?.coverStoredName;
+      if (!storedName) {
+        // Piste inexistante, d'un autre utilisateur ou non visible (privée, ou « friendly » sans amitié) : même réponse.
+        console.warn(`[users] ${file} de ${trackId} indisponible pour ${req.auth.sub}`);
+        return res.status(404).json({ message: file === "audio" ? "Piste inconnue" : "Couverture inconnue" });
+      }
+
+      res.type(file === "audio" ? track.mimeType : track.coverMimeType);
+      res.sendFile(path.join(UPLOADS, storedName), (error) => {
+        if (error) {
+          console.error(`[users] Erreur d'envoi (${file}) de ${track.id}`, error);
+          if (!res.headersSent) next(error);
+          return;
+        }
+        console.log(`[users] ${file} de ${track.id} envoyé à ${req.auth.sub}`);
+      });
+    } catch (error) {
+      console.error("[users] Erreur de préparation du fichier d'un utilisateur", error);
       next(error);
     }
   });

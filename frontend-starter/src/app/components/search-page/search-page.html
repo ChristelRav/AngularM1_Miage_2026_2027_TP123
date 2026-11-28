@@ -1,0 +1,66 @@
+<section>
+  <div class="hero">
+    <p class="eyebrow">RECHERCHE</p>
+    <h1>Trouver un musicien</h1>
+    <p>Recherchez un utilisateur par son nom pour écouter ses musiques publiques.</p>
+  </div>
+
+  <article class="card">
+    <form class="search-form" role="search" (submit)="$event.preventDefault()">
+      <label for="user-search">Nom de l’utilisateur</label>
+      <div class="search-field">
+        <app-icon name="search" />
+        <input
+          id="user-search"
+          type="search"
+          [formControl]="query"
+          placeholder="Par exemple : Clara"
+          autocomplete="off"
+          [attr.maxlength]="maxLength"
+          aria-describedby="search-status"
+        />
+        @if (query.value) {
+          <button type="button" class="btn-icon btn-ghost clear" (click)="clear()" aria-label="Effacer la recherche">
+            <app-icon name="x" />
+          </button>
+        }
+      </div>
+    </form>
+
+    <p id="search-status" class="status" aria-live="polite">
+      @if (searching()) {
+        <span class="spinner" aria-hidden="true"></span>Recherche…
+      } @else if (searched(); as searchedQuery) {
+        {{ results().length }} résultat{{ results().length > 1 ? 's' : '' }} pour « {{ searchedQuery }} »
+      } @else {
+        Tapez au moins {{ minLength }} caractères.
+      }
+    </p>
+
+    @if (error(); as message) {
+      <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+    }
+
+    @if (searched(); as searchedQuery) {
+      <ul class="results" aria-label="Utilisateurs trouvés">
+        @for (user of results(); track user.id) {
+          <li>
+            <a class="result" [routerLink]="['/users', user.id]" [attr.aria-label]="'Voir les musiques de ' + user.name">
+              <span class="avatar" [class.friend]="user.isFriend" aria-hidden="true">{{ initialsOf(user.name) }}</span>
+              <span class="person">
+                <b>{{ user.name }}</b>
+                <small>{{ user.email }}</small>
+              </span>
+              @if (user.isFriend) {
+                <span class="friend-badge"><app-icon name="users" />Ami</span>
+              }
+              <app-icon class="go" name="chevron-right" />
+            </a>
+          </li>
+        } @empty {
+          <li class="empty">Aucun utilisateur ne correspond à « {{ searchedQuery }} ».</li>
+        }
+      </ul>
+    }
+  </article>
+</section>

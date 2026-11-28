@@ -59,6 +59,13 @@
           <b>{{ friend.name }}</b>
           <small>Amis depuis le {{ friend.since | shortDate }}</small>
         </span>
+        <a
+          class="friend-music"
+          [routerLink]="['/users', friend.id]"
+          [attr.aria-label]="'Voir les musiques de ' + friend.name"
+        >
+          <app-icon name="music" /><span>Ses musiques</span>
+        </a>
       </li>
     } @empty {
       <li class="empty">Vous n’avez pas encore d’amis sur Guitar Cloud.</li>

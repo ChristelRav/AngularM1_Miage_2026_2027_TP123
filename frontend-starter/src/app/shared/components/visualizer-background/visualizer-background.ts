@@ -24,14 +24,28 @@ const PRESET_FALLBACK = 30;
 /** Bass band kept by the low-pass filter before the beat detection: kick drum and bass (Hz). */
 const BASS_MAX_HZ = 150;
 /**
- * A beat is a bass energy (RMS²) clearly above its average over the last second, and not silence.
+ * A beat is a bass energy (RMS²) clearly above its average over the last second.
  * Linear energy, not the dB values of getByteFrequencyData: those saturate at 255 as soon as the
  * bass is loud, so a kick over a bass line would never stand out.
  */
 const BEAT_THRESHOLD = 1.6;
-const BEAT_MIN_RMS = 0.04;
+/**
+ * Levels are relative to the loudest moment of the track so far (automatic gain), never absolute:
+ * an MP3 can be mastered quiet or loud (measured: bass RMS 0.01 to 0.02 on a normal track, where the
+ * former fixed 0.04 threshold never detected a single beat). A beat must reach this share of the peak.
+ */
+const BEAT_MIN_SHARE = 0.35;
+/** The peaks slowly forget a loud passage (about halved after 7 s at 50 Hz) to adapt to quieter parts. */
+const PEAK_DECAY = 0.998;
+/** Below this RMS (about -50 dBFS) the track is considered silent, whatever its peak. */
+const SILENCE_RMS = 0.003;
+/** Floor of the peaks, so that near-silence is not amplified up to a full-scale level. */
+const PEAK_FLOOR = 0.01;
 /** Weight of the new value in the running average, at 50 Hz: about one second of memory. */
 const AVERAGE_WEIGHT = 0.02;
+/** Presence (is music playing?): rises in about 0.1 s, falls in about 0.6 s at 50 Hz. */
+const PRESENCE_ATTACK = 0.2;
+const PRESENCE_RELEASE = 0.035;
 /** At least 350 ms between two beats: fewer than 3 flashes per second (WCAG 2.3.1). */
 const BEAT_COOLDOWN = 350;
 /** How fast the pulse fades after a beat, per 1/60 s. */
@@ -51,9 +65,11 @@ const PALETTE_TOKENS = ['--viz-0', '--viz-1', '--viz-2', '--viz-3', '--viz-4', '
  * The original preset colors are replaced by the app palette with an SVG gradient map:
  * luminance of each pixel → color of the `--viz-*` gradient (light and dark theme).
  *
- * On top of MilkDrop's own reactions, a beat detector on the bass band drives two CSS variables:
- * `--viz-pulse` (1 on each beat, then fading) and `--viz-level` (current bass level). The CSS turns
- * them into a zoom / brightness punch and a gold glow on the screen edges, which cards never hide.
+ * On top of MilkDrop's own reactions, the audio drives three CSS variables, all normalized to the
+ * track's own loudness: `--viz-pulse` (1 on each bass beat, then fading), `--viz-level` (current
+ * level) and `--viz-presence` (0 in a silence, 1 while music plays). The CSS turns them into a zoom /
+ * brightness punch, a gold glow on the screen edges, and a fade-out of the whole background when the
+ * music stops (MilkDrop presets keep moving on their own, even without sound).
  */
 @Component({
   selector: 'app-visualizer-background',
@@ -87,9 +103,15 @@ export class VisualizerBackgroundComponent {
 
   private bassFilter: BiquadFilterNode | null = null;
   private beatAnalyser: AnalyserNode | null = null;
+  /** Full-band level, for the silence detection and the "breathing" of the background. */
+  private levelAnalyser: AnalyserNode | null = null;
   private samples = new Float32Array(0);
   /** Average bass energy over the last second: the reference a kick must clearly exceed. */
   private energyAverage = 0;
+  /** Loudest recent RMS of the bass band and of the full signal (automatic gain). */
+  private bassPeak = PEAK_FLOOR;
+  private levelPeak = PEAK_FLOOR;
+  private presence = 0;
   private pulse = 0;
   private lastBeat = 0;
   private lastFrame = 0;
@@ -158,6 +180,7 @@ export class VisualizerBackgroundComponent {
       this.bassFilter = new BiquadFilterNode(context, { type: 'lowpass', frequency: BASS_MAX_HZ });
       this.beatAnalyser = new AnalyserNode(context, { fftSize: 1024 });
       this.bassFilter.connect(this.beatAnalyser);
+      this.levelAnalyser = new AnalyserNode(context, { fftSize: 1024 });
       this.samples = new Float32Array(this.beatAnalyser.fftSize);
       this.presets = presets;
       this.presetIndex = Math.floor(Math.random() * presets.length);
@@ -175,10 +198,15 @@ export class VisualizerBackgroundComponent {
     if (this.connectedSource) {
       this.visualizer.disconnectAudio(this.connectedSource);
       this.connectedSource.disconnect(this.bassFilter);
+      if (this.levelAnalyser) this.connectedSource.disconnect(this.levelAnalyser);
     }
     if (source) {
       this.visualizer.connectAudio(source);
       source.connect(this.bassFilter);
+      if (this.levelAnalyser) source.connect(this.levelAnalyser);
+      // A new track starts with fresh references: its loudness is learned again.
+      this.bassPeak = this.levelPeak = PEAK_FLOOR;
+      this.energyAverage = 0;
     }
     this.connectedSource = source;
   }
@@ -200,33 +228,53 @@ export class VisualizerBackgroundComponent {
     cancelAnimationFrame(this.frame);
     clearInterval(this.detectTimer);
     this.pulse = 0;
-    this.setRhythmVariables(0, 0);
+    this.presence = 0;
+    this.setRhythmVariables(0, 0, 0);
   }
 
-  /** Beat detection on the bass energy, then CSS variables for the pulse (see the component CSS). */
+  /**
+   * Beat detection on the bass energy and silence detection on the full signal, both relative to the
+   * track's own loudness, then CSS variables for the pulse and the fade (see the component CSS).
+   */
   private followRhythm(now: number): void {
-    if (!this.beatAnalyser) return;
+    if (!this.beatAnalyser || !this.levelAnalyser) return;
     const elapsed = this.lastFrame ? now - this.lastFrame : DETECT_INTERVAL;
     this.lastFrame = now;
 
-    // RMS of the last ~21 ms of bass (1024 samples at 48 kHz).
-    this.beatAnalyser.getFloatTimeDomainData(this.samples);
-    let sum = 0;
-    for (const sample of this.samples) sum += sample * sample;
-    const rms = Math.sqrt(sum / this.samples.length);
-    const energy = rms * rms;
+    // RMS of the last ~21 ms (1024 samples at 48 kHz): bass band, then the whole signal.
+    const bassRms = this.rmsOf(this.beatAnalyser);
+    const levelRms = this.rmsOf(this.levelAnalyser);
+    const energy = bassRms * bassRms;
+    this.bassPeak = Math.max(PEAK_FLOOR, bassRms, this.bassPeak * PEAK_DECAY);
+    this.levelPeak = Math.max(PEAK_FLOOR, levelRms, this.levelPeak * PEAK_DECAY);
+    const silent = levelRms < SILENCE_RMS;
 
     // Decay first (scaled by the real elapsed time), so that a beat on this tick shows at full strength.
     this.pulse *= Math.pow(PULSE_DECAY, elapsed / (1000 / 60));
 
     const isBeat =
-      energy > this.energyAverage * BEAT_THRESHOLD && rms > BEAT_MIN_RMS && now - this.lastBeat > BEAT_COOLDOWN;
+      !silent &&
+      energy > this.energyAverage * BEAT_THRESHOLD &&
+      bassRms > this.bassPeak * BEAT_MIN_SHARE &&
+      now - this.lastBeat > BEAT_COOLDOWN;
     this.energyAverage += (energy - this.energyAverage) * AVERAGE_WEIGHT;
     if (isBeat) this.onBeat(now);
-    if (now - this.lastPresetChange > PRESET_FALLBACK * 1000) this.nextPreset(now);
+    // No preset change during a silence: the background is faded out anyway.
+    if (!silent && now - this.lastPresetChange > PRESET_FALLBACK * 1000) this.nextPreset(now);
 
-    // Bass level for a gentle "breathing" between beats, scaled so that a loud bass gets close to 1.
-    this.setRhythmVariables(this.pulse, Math.min(1, rms * 3));
+    // Presence: quick to come back with the music, slower to fade in a silence.
+    const target = silent ? 0 : 1;
+    this.presence += (target - this.presence) * (target > this.presence ? PRESENCE_ATTACK : PRESENCE_RELEASE);
+
+    // Level relative to the loudest recent moment: loud passages get close to 1 whatever the mastering.
+    this.setRhythmVariables(this.pulse, silent ? 0 : Math.min(1, levelRms / this.levelPeak), this.presence);
+  }
+
+  private rmsOf(analyser: AnalyserNode): number {
+    analyser.getFloatTimeDomainData(this.samples);
+    let sum = 0;
+    for (const sample of this.samples) sum += sample * sample;
+    return Math.sqrt(sum / this.samples.length);
   }
 
   private onBeat(now: number): void {
@@ -246,10 +294,11 @@ export class VisualizerBackgroundComponent {
   }
 
   /** Written straight to the DOM on every tick: no change detection involved. */
-  private setRhythmVariables(pulse: number, level: number): void {
+  private setRhythmVariables(pulse: number, level: number, presence: number): void {
     const style = this.host.nativeElement.style;
     style.setProperty('--viz-pulse', pulse.toFixed(3));
     style.setProperty('--viz-level', level.toFixed(3));
+    style.setProperty('--viz-presence', presence.toFixed(3));
   }
 
   private resize(): void {

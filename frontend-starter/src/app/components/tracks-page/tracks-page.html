@@ -86,6 +86,22 @@
         </div>
         <button type="button" class="btn-ghost" (click)="load()"><app-icon name="refresh" />Actualiser</button>
       </div>
+      <!-- Outside the list: reloading it (Actualiser, page change, upload, delete) keeps the music
+           and the visualizer running. -->
+      @if (playingTrack(); as track) {
+        <section class="now-playing" aria-live="polite" [attr.aria-label]="'En lecture : ' + track.title">
+          <div class="now-head">
+            <span class="now-text">
+              <small>En lecture</small>
+              <b [title]="track.title">{{ track.title }}</b>
+            </span>
+            <button type="button" class="btn-icon btn-ghost" (click)="stopPlayback()" aria-label="Arrêter la lecture">
+              <app-icon name="x" />
+            </button>
+          </div>
+          <app-track-player [src]="audioUrl()" [label]="track.title" />
+        </section>
+      }
       @if (loading()) {
         <p>Chargement…</p>
       }
@@ -204,9 +220,6 @@
                     }
                   </button>
                 </div>
-                @if (playingTrackId() === track.id && audioUrl()) {
-                  <app-track-player class="track-player" [src]="audioUrl()" [label]="track.title" />
-                }
               </article>
             </li>
           } @empty {

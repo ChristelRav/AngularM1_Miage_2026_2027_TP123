@@ -1,0 +1,105 @@
+<section>
+  <a class="back" routerLink="/search"><app-icon name="chevron-left" />Rechercher</a>
+
+  @if (error(); as message) {
+    <article class="card">
+      <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+      <a routerLink="/search">Revenir à la recherche</a>
+    </article>
+  } @else {
+    <header class="hero user-hero">
+      <span class="user-avatar" aria-hidden="true">{{ initials() }}</span>
+      <div class="hero-text">
+        <p class="eyebrow">
+          @if (isFriend()) {
+            <app-icon name="users" /> AMI · MUSIQUES PUBLIQUES ET PARTAGÉES AVEC SES AMIS
+          } @else {
+            <app-icon name="globe" /> MUSIQUES PUBLIQUES
+          }
+        </p>
+        <h1>{{ userName() || 'Chargement…' }}</h1>
+        <p>
+          {{ total() }} musique{{ total() > 1 ? 's' : '' }} visible{{ total() > 1 ? 's' : '' }}
+          @if (!isFriend() && userName()) {
+            · devenez amis pour voir aussi celles qu’il ou elle partage avec ses amis
+          }
+        </p>
+      </div>
+    </header>
+
+    @if (current(); as track) {
+      <article class="card now-playing" aria-live="polite">
+        <div class="now-head">
+          <span class="now-text">
+            <small>En lecture · musique de {{ userName() }}</small>
+            <b [title]="track.title">{{ track.title }}</b>
+          </span>
+          <button type="button" class="btn-icon btn-ghost" (click)="stop()" aria-label="Arrêter la lecture">
+            <app-icon name="x" />
+          </button>
+        </div>
+        <!-- The existing player: same audio graph, so the MilkDrop background follows it too. -->
+        <app-track-player [src]="audioUrl()" [label]="track.title" (ended)="playNext()" />
+      </article>
+    }
+
+    <article class="card">
+      @if (loading()) {
+        <p class="muted" aria-live="polite">Chargement…</p>
+      } @else {
+        <ul class="track-list" [attr.aria-label]="'Musiques de ' + userName()">
+          @for (track of tracks(); track track.id) {
+            <li class="track-row" [class.playing]="current()?.id === track.id">
+              <app-playlist-cover
+                class="track-cover"
+                [covers]="track.coverUrl ? [track.coverUrl] : []"
+                [name]="track.title"
+              />
+              <span class="track-text">
+                <b [title]="track.title">{{ track.title }}</b>
+                <small class="track-meta">
+                  <span class="badge">{{ track.mimeType | audioFormat }}</span>
+                  <span class="badge access" [class.friendly]="track.accesName === 'friendly'">
+                    <app-icon [name]="track.accesName === 'public' ? 'globe' : 'users'" />
+                    {{ track.accesName === 'public' ? 'Public' : 'Amis' }}
+                  </span>
+                  <span>{{ track.size | fileSize }}</span>
+                  <span>·</span>
+                  <time [attr.datetime]="track.createdAt">{{ track.createdAt | shortDate }}</time>
+                </small>
+              </span>
+              <button
+                type="button"
+                class="btn-icon"
+                [class.btn-ghost]="current()?.id !== track.id"
+                (click)="play(track)"
+                [disabled]="loadingTrackId() !== null"
+                [attr.aria-label]="'Lire ' + track.title"
+              >
+                @if (loadingTrackId() === track.id) {
+                  <span class="spinner" aria-hidden="true"></span>
+                } @else {
+                  <app-icon name="play" />
+                }
+              </button>
+            </li>
+          } @empty {
+            <li class="empty">
+              {{ userName() }} ne partage aucune musique {{ isFriend() ? 'avec vous' : 'publique' }} pour le moment.
+            </li>
+          }
+        </ul>
+      }
+
+      <mat-paginator
+        [length]="total()"
+        [pageIndex]="page() - 1"
+        [pageSize]="limit()"
+        [pageSizeOptions]="pageSizeOptions"
+        [showFirstLastButtons]="true"
+        (page)="pageChanged($event)"
+        aria-label="Pagination des musiques de l’utilisateur"
+      />
+    </article>
+  }
+</section>

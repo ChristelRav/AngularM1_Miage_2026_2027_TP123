@@ -1,0 +1,89 @@
+:host { display: block; }
+
+/* ---------- Search field ---------- */
+.search-form label { margin: 0 0 0.4rem; }
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-field > app-icon {
+  position: absolute;
+  left: 0.85rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-field input { flex: 1; padding-left: 2.6rem; padding-right: 3rem; font-size: 1rem; }
+.search-field .clear { position: absolute; right: 0.35rem; width: 2.2rem; height: 2.2rem; }
+
+.status { display: flex; align-items: center; gap: 0.5rem; min-height: 1.5rem; margin: 0.9rem 0; color: var(--muted); }
+.spinner {
+  width: 1em;
+  height: 1em;
+  border: 2px solid var(--border);
+  border-top-color: var(--primary-soft-fg);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Results ---------- */
+.results { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.result {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.7rem 0.85rem;
+  color: var(--text);
+  text-decoration: none;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  transition: background 0.15s, border-color 0.15s;
+}
+.result:hover { background: var(--surface-hover); border-color: var(--border-hover); }
+.result:focus-visible { outline: 2px solid var(--primary-soft-fg); outline-offset: 2px; }
+
+.avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--primary-soft-fg);
+  background: var(--primary-soft);
+  border-radius: 50%;
+}
+.avatar.friend { color: var(--blue-900); background: var(--accent); }
+
+.person { display: grid; flex: 1; min-width: 0; }
+.person b, .person small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person small { font-size: 0.82rem; color: var(--muted); }
+
+.friend-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--blue-900);
+  background: var(--accent);
+  border-radius: 999px;
+}
+.go { flex-shrink: 0; color: var(--muted); }
+
+.empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+}
+
+@media (max-width: 480px) {
+  .friend-badge { padding: 0.25rem; font-size: 0; }
+  .friend-badge app-icon { font-size: 0.85rem; }
+}

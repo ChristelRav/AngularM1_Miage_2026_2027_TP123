@@ -958,3 +958,68 @@ npm run migrate:track-categories
 - **Ordre des musiques** : on ne peut pas encore les réordonner ; elles sont ajoutées à la fin.
 - **Accès des pistes** : une piste « privée » ajoutée à une playlist partagée est écoutable par les amis invités. J'ai considéré le partage comme un choix explicite du propriétaire.
 - Redémarrer le backend et `ng serve` pour tester dans le navigateur.
+
+# Partage des tracks entre amis 
+## Prompts
+Je veux que tu me crée ceci l'utilisateur est capable d'ecouter les musiques publlic de leur amis avec bien sur avec  le visualiser voici les consignes:
+-Dans profil quand l'utilisiteur voit ces amis ajoute un petit lien qui vas dans une page qui permet de voir les musiques public et frindship de l'amis qu'il a choisi  avec pagination
+Met tous dans rapport.md les changements et les création dans un tableau
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `frontend-starter/src/app/components/friend-tracks-page/friend-tracks-page.ts` | Composant de la page « Musiques d'un ami » (route `/friends/:id/tracks`). Signals de pagination (`tracks`, `page`, `limit`, `total`, `loading`, `error`) et de lecture (`current`, `audioUrl`, `loadingTrackId`). `load()` / `go()` / `pageChanged()` envoient une nouvelle requête au serveur à chaque changement de page (pas de découpage local). `play()` télécharge l'audio en `Blob` via `FriendshipService`, crée l'`ObjectURL` et révoque la précédente. `playNext()` enchaîne la musique suivante de la page quand une musique se termine. `stop()` révoque l'URL et retire le lecteur. Le compteur `playVersion` ignore un téléchargement terminé après un autre clic. La page est en lecture seule : pas de suppression ni de changement d'accès. Paginator Material traduit en français. |
+| `frontend-starter/src/app/components/friend-tracks-page/friend-tracks-page.html` | Lien retour « Mes amis ». En-tête avec les initiales et le nom de l'ami, et le nombre de musiques partagées. Bloc « En lecture » avec `app-track-player` (le visualiseur) et un bouton Arrêter. Liste des musiques : pochette (`app-playlist-cover`, téléchargée avec le JWT), titre, badges format et accès (« Public » 🌐 ou « Amis » 👥), taille, date, bouton ▶ avec `aria-label` et spinner pendant le téléchargement. États chargement, liste vide et erreur. `mat-paginator` (5, 10 ou 20 par page). |
+| `frontend-starter/src/app/components/friend-tracks-page/friend-tracks-page.css` | Styles de la page, cohérents avec la page playlist : en-tête avec avatar, ligne de la musique en cours surlignée, badge doré pour l'accès « Amis », spinner, version mobile. |
+| `frontend-starter/src/app/components/friend-tracks-page/friend-tracks-page.spec.ts` | 3 tests unitaires : chargement page par page depuis le serveur (paramètres `page` et `limit`) ; lecture via l'URL de l'ami, puis enchaînement automatique avec libération de l'ancien `Blob` ; message clair si l'utilisateur n'est pas (ou plus) un ami (`404`). |
+| `backend/test/friend-tracks.test.js` | Tests backend : `401` sans JWT sur les 3 nouvelles routes ; `400` pour un identifiant d'ami invalide et `404` pour un fichier autre que `audio`/`cover`, refusés avant MongoDB. Un test d'intégration (lancé si `MONGODB_TEST_URI` est défini) vérifie que seules les pistes `public` et `friendly` sont listées, qu'une piste `privé` ne peut pas être écoutée et qu'un non-ami reçoit `404`. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/app.js` | **Helpers** : `FRIEND_VISIBLE_ACCES` (`public`, `friendly`), `friendVisibleAcces()` et `findFriendFor(req, res)`, qui vérifie l'identifiant puis l'amitié `ACCEPTED` (réutilise `friendIdsOf()`). Pas ami et compte inexistant donnent tous deux `404 « Ami inconnu »`, pour ne pas révéler l'existence d'un compte. **`GET /api/friends/:friendId/tracks`** : pistes de l'ami filtrées sur `ownerId` + `accesId ∈ {public, friendly}`, paginées (`page`, `limit` max 20) et triées de la plus récente à la plus ancienne. La réponse contient le nom de l'ami (jamais son email) et des URL `audioUrl`/`coverUrl` propres à l'amitié. **`GET /api/friends/:friendId/tracks/:trackId/audio\|cover`** : refait toutes les vérifications (amitié, propriétaire, accès), puis envoie le fichier avec `res.sendFile`. Une piste privée, inconnue ou d'un autre utilisateur donne la même réponse `404`. Logs `[friends]` pour chaque opération et erreur. |
+| `API_CONTRACT.md` | Ajout des 3 routes dans le tableau et d'une section « Musiques d'un ami » : règles d'accès, format `FriendTracksPage` / `FriendTrack`, paramètres et erreurs (`400`, `401`, `404`). |
+| `frontend-starter/src/app/shared/models/friendship.model.ts` | Nouvelles interfaces `FriendTrack` (avec `accesName`, `coverUrl`, `audioUrl`) et `FriendTracksPage` (`friend`, `items`, `page`, `limit`, `total`, `pages`). |
+| `frontend-starter/src/app/shared/services/friendship.service.ts` | `friendTracks(friendId, page, limit)` : `GET /api/friends/:id/tracks` avec pagination. `friendTrackAudio(audioUrl)` : téléchargement de l'audio en `Blob` (le JWT est ajouté par l'intercepteur). Les erreurs sont traduites, par exemple `404` devient « Cette personne ne fait pas (ou plus) partie de vos amis. » ou « Cette musique n'est plus partagée avec vous. ». Le composant n'appelle jamais `HttpClient` directement. |
+| `frontend-starter/src/app/routes.ts` | Nouvelle route `friends/:id/tracks` → `FriendTracksPageComponent`, protégée par `authGuard`. |
+| `frontend-starter/src/app/components/profile-page/profile-page.html` | Dans la liste « Mes amis », lien « Ses musiques » pour chaque ami (`[routerLink]="['/friends', friend.id, 'tracks']"`, `aria-label="Voir les musiques de <nom>"`). |
+| `frontend-starter/src/app/components/profile-page/profile-page.ts` | Import de `RouterLink`. |
+| `frontend-starter/src/app/components/profile-page/profile-page.css` | Style du lien (pastille avec icône, focus visible). Sur mobile, seule l'icône reste affichée. |
+| `frontend-starter/src/app/components/profile-page/profile-page.spec.ts` | Ajout de `provideRouter([])`, nécessaire au `RouterLink`, et vérification que le lien pointe vers `/friends/u1/tracks` avec le bon 
+
+# Recherche d'utilisateurs et écoute de leurs musiques
+## Prompt
+Ajoute une page recherche qui va permetre de rechercher des utilisateur avec leur nom . Quand on clique il fait apparaitre leur  musiques public pu friendly su'ils sont deja amis . Lors de l'affichage des songs utilise seulment le component track-player 
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `frontend-starter/src/app/components/search-page/search-page.ts` | Composant de la page `/search`. Champ de recherche réactif (`FormControl`) : la recherche part après 2 caractères et 300 ms sans frappe (`debounceTime`, `distinctUntilChanged`). `switchMap` annule la requête précédente, pour n'afficher que la réponse à la dernière saisie. Signals `results`, `searching`, `error` et `searched`. Le texte recherché reste dans l'URL (`?q=clara`), pour retrouver les résultats au retour. |
+| `frontend-starter/src/app/components/search-page/search-page.html` | Bannière, champ de recherche (`role="search"`, icône, bouton Effacer) et ligne d'état `aria-live` (« Recherche… », « 2 résultats pour « clara » », « Tapez au moins 2 caractères »). Liste des utilisateurs : initiales, nom, email, badge « Ami » si l'amitié est acceptée, et lien vers `/users/:id` avec `aria-label`. Message « Aucun utilisateur ne correspond… » si la liste est vide. |
+| `frontend-starter/src/app/components/search-page/search-page.css` | Styles du champ et des résultats : survol, focus visible, avatar doré pour les amis, badge « Ami », version mobile. |
+| `frontend-starter/src/app/components/search-page/search-page.spec.ts` | 3 tests : liste des homonymes avec email, liens et badge « Ami » ; aucune requête sous 2 caractères, et une seule requête après une frappe rapide ; message d'erreur si la recherche échoue. |
+| `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.ts` | Composant de la page `/users/:id`, qui remplace `friend-tracks-page`. Il charge `GET /api/users/:userId/tracks` avec pagination serveur et garde le nom et `isFriend` renvoyés par l'API. Lecture : audio téléchargé en `Blob`, `ObjectURL` révoquée au changement de musique et en quittant la page, musique suivante à la fin d'une piste, lecture conservée lors d'un changement de page. Lecture seule. |
+| `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.html` | Lien retour « Rechercher ». En-tête avec les initiales, le nom et ce qui est visible : « Ami · musiques publiques et partagées avec ses amis », ou « Musiques publiques » avec l'invitation à devenir amis. Bloc « En lecture » avec `app-track-player`. Liste des pistes (pochette, titre, format, accès « Public » ou « Amis », taille, date, bouton ▶), message adapté si la liste est vide, et `mat-paginator`. |
+| `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.css` | Styles de la page : en-tête avec avatar, bloc « En lecture », ligne en cours surlignée, badges, spinner, version mobile. |
+| `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.spec.ts` | 4 tests : pistes d'un ami page par page ; mention « Musiques publiques » pour un non-ami ; lecture par l'URL du propriétaire puis enchaînement, avec libération de l'ancien `Blob` ; message clair pour un utilisateur inexistant (`404`). |
+| `frontend-starter/src/app/shared/services/user.service.ts` | Service pour les autres utilisateurs : `search(query)`, `tracks(userId, page, limit)` et `trackAudio(audioUrl)` (audio en `Blob`, avec le JWT ajouté par l'intercepteur). Les erreurs sont traduites en messages lisibles, par exemple pour un `404` : « Cet utilisateur n'existe pas ou plus. » ou « Cette musique n'est plus partagée avec vous. ». Les composants n'appellent jamais `HttpClient` directement. |
+| `backend/test/user-tracks.test.js` | Tests backend : `401` sans JWT sur les 4 routes. Refus avant MongoDB d'une recherche de moins de 2 ou plus de 50 caractères, d'un identifiant invalide, de ses propres pistes et d'un fichier autre que `audio`/`cover`. Test d'intégration, lancé si `MONGODB_TEST_URI` est défini : recherche insensible à la casse, sans l'utilisateur connecté, avec email et `isFriend` ; un ami voit `public` et `friendly`, un non-ami seulement `public` (l'audio `friendly` lui est refusé) ; personne ne peut écouter une piste `privé`. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/app.js` | **Helpers** : `PUBLIC_ACCES` et `FRIEND_VISIBLE_ACCES` ; `escapeRegex()`, qui fait chercher la saisie littéralement (`.*` ne correspond pas à tout) ; `findVisibleOwner(req, res)`, qui vérifie l'identifiant, refuse ses propres pistes, charge l'utilisateur, puis calcule l'amitié et les accès visibles. **`GET /api/users/search`** : utilisateurs dont le nom contient `q`, sans tenir compte des majuscules, sans l'utilisateur connecté, 20 au maximum, triés par nom, avec `id`, `name`, `email` et `isFriend`. **`GET /api/users/:userId/tracks`** et **`GET /api/users/:userId/tracks/:trackId/audio\|cover`** : pistes et fichiers visibles selon la relation, recalculée à chaque requête. Suppression des anciens helpers et des routes `/api/friends/:friendId/tracks...`. Logs `[users]`. |
+| `API_CONTRACT.md` | Les 3 lignes `/friends/:friendId/tracks...` sont remplacées par 4 lignes : `/users/search`, `/users/:userId/tracks`, `.../audio` et `.../cover`. La section « Musiques d'un ami » est remplacée par « Recherche d'utilisateurs et musiques visibles » : règles de visibilité (tableau ami / non-ami), formats `UserSearchResult`, `UserTracksPage` et `SharedTrack`, paramètres et erreurs. Le fait que la recherche renvoie l'email y est signalé. |
+| `frontend-starter/src/app/shared/models/user.model.ts` | Nouvelles interfaces `UserSearchResult` (`id`, `name`, `email`, `isFriend`), `SharedTrack` et `UserTracksPage`, qui remplacent les anciennes `FriendTrack` et `FriendTracksPage`. |
+| `frontend-starter/src/app/routes.ts` | Nouvelles routes `search` → `SearchPageComponent` et `users/:id` → `UserTracksPageComponent`, protégées par `authGuard`. Suppression de la route `friends/:id/tracks`. |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.ts` | Nouvelle section « Recherche » avec le lien « Rechercher » (`/search`, icône loupe), placée entre Accueil et Bibliothèque. |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.spec.ts` | Tests mis à jour avec les quatre sections, dont « Recherche », et sans le lien « Visualiseur audio », supprimé auparavant de la sidebar. Les 2 tests qui échouaient passent à nouveau. |
+| `frontend-starter/src/app/shared/components/icon/icon.ts` | Ajout de l'icône `search` (loupe). |
+| `frontend-starter/src/app/components/profile-page/profile-page.html` | Le lien « Ses musiques » de chaque ami pointe maintenant vers `/users/:id`. |
+| `frontend-starter/src/app/components/profile-page/profile-page.css` | Commentaire du style du lien mis à jour (page `/users/:id`). |
+| `frontend-starter/src/app/components/profile-page/profile-page.spec.ts` | Le test vérifie le nouveau lien `/users/u1`. |
+| `frontend-starter/src/index.html` | Ajout de `<base href="/">`, nécessaire au routeur Angular. Sans cette balise, une URL à plusieurs segments ouverte directement ou rafraîchie (`/users/:id`, `/playlists/:id`) chargeait `/users/main.js` (404) et affichait une page blanche. |
