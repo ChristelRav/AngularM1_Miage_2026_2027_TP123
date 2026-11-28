@@ -1023,3 +1023,42 @@ Ajoute une page recherche qui va permetre de rechercher des utilisateur avec leu
 | `frontend-starter/src/app/components/profile-page/profile-page.css` | Commentaire du style du lien mis à jour (page `/users/:id`). |
 | `frontend-starter/src/app/components/profile-page/profile-page.spec.ts` | Le test vérifie le nouveau lien `/users/u1`. |
 | `frontend-starter/src/index.html` | Ajout de `<base href="/">`, nécessaire au routeur Angular. Sans cette balise, une URL à plusieurs segments ouverte directement ou rafraîchie (`/users/:id`, `/playlists/:id`) chargeait `/users/main.js` (404) et affichait une page blanche. |
+
+
+# Égaliseur, tonalité (pitch) 
+
+## Prompt
+Ajoute un systeme d'egaliseur sur  et de tonalite dans la lecture audio du projet
+Dans l 'egaliseur tu vas mettre des egaliseurs deja predefinit qui seront dans MongoDB avec un bouton qui permet de remettre par defaut l'egaliseur
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `backend/src/models/AudioSettings.js` | Sous-document `audioSettingsSchema` du réglage d'un utilisateur : `preset` (slug), `bands` (exactement 10 gains de −12 à +12 dB), `pitch` (entier de −12 à +12, 0 par défaut) et `updatedAt`. Constantes des limites, `DEFAULT_PRESET` (`flat`) et `CUSTOM_PRESET` (`custom`), toujours acceptés. `defaultAudioSettings()` : réglage par défaut « Normal ». `parseAudioSettings()` valide la forme du réglage reçu (et arrondit les gains au dixième de dB) ; `audioSettingsToPublic()` renvoie le réglage par défaut à un compte qui n'a jamais réglé l'égaliseur. |
+| `backend/src/models/EqualizerPreset.js` | Modèle des ambiances communes (collection `equalizerpresets`) : `slug` unique, `label`, `bands` (10 gains validés), `order` (position dans la liste) et `isActive` (masquer une ambiance sans la supprimer). Index sur `isActive` + `order`. `toPublic()` renvoie `{slug, label, bands}`. |
+| `backend/src/seeds/equalizer-presets.seed.js` | Les 7 ambiances par défaut et `ensureDefaultEqualizerPresets()`, qui les insère au démarrage, repérées par leur `slug` (`$setOnInsert`, upsert). Un redémarrage ne crée pas de doublon et n'écrase pas une ambiance retouchée dans la base. |
+| `backend/test/audio-settings.test.js` | `401` sans JWT ; refus avant MongoDB d'un réglage mal formé (préréglage, nombre de bandes, gain hors limites ou non numérique, tonalité non entière ou hors limites) ; réglage par défaut, tonalité facultative, arrondi, et validations du schéma. Test d'intégration (si `MONGODB_TEST_URI` est défini) : enregistrement, relecture et retour à la normale. |
+| `backend/test/equalizer-presets.test.js` | `401` sans JWT ; cohérence des ambiances par défaut (Normal en premier, slugs uniques, 10 gains valides) ; validations du schéma. Test d'intégration : pas de doublon au redémarrage, une ambiance ajoutée dans la base apparaît, une ambiance inconnue ou masquée est refusée à l'enregistrement. |
+| `frontend-starter/public/pitch-shifter.worklet.js` | Processeur audio (AudioWorklet), sans bibliothèque externe, qui change la tonalité sans changer la vitesse. Technique des « deux têtes de lecture » : le son est relu plus vite ou plus lentement dans une mémoire tampon de 60 ms, avec un fondu entre les deux têtes (sin² + cos² = 1). À 0 demi-ton, le son passe sans modification. Servi par URL, hors du bundle Angular. |
+| `frontend-starter/src/app/shared/models/audio-settings.model.ts` | Les 10 fréquences (`EQ_FREQUENCIES`), les limites des gains et de la tonalité, les interfaces `AudioSettings` et `EqualizerPreset`, le réglage par défaut `DEFAULT_AUDIO_SETTINGS` et `FALLBACK_PRESETS` (« Normal » seulement, utilisé tant que les ambiances ne sont pas chargées ou si la base est vide). Les gains des ambiances ne sont **pas** dans le code. |
+| `frontend-starter/src/app/shared/services/equalizer.service.ts` | Service de l'égaliseur. Signals `settings` (son entendu), `presets` (ambiances chargées depuis `GET /api/equalizer-presets`), `dirty` (modifications non enregistrées), `saveState` et `panelOpen`. Méthodes `applyPreset()`, qui garde la tonalité, `setBand()` (passe en « personnalisé »), `setPitch()` (demi-tons entiers), `reset()` et `save()`, qui envoie **une** requête `PUT` seulement s'il y a des modifications. Charge le réglage à la connexion et l'oublie à la déconnexion. Copie locale (`localStorage`) écrite seulement au chargement et à l'enregistrement. |
+| `frontend-starter/src/app/shared/services/equalizer.service.spec.ts` | 9 tests : chargement des ambiances et du réglage ; « Normal » si la collection est vide ; aucune requête pendant les réglages puis une seule sur « Enregistrer » ; retour par défaut ; tonalité gardée lors d'un changement d'ambiance ; ambiance masquée enregistrée comme personnalisée ; erreur d'enregistrement ; oubli à la déconnexion. |
+| `frontend-starter/src/app/shared/components/equalizer/equalizer.ts` | Composant du panneau : ambiances, bandes, tonalité, libellés (« +3 dB », « −2 demi-tons », « Tonalité d'origine »), état « Par défaut » et détection d'un navigateur incompatible avec le changement de tonalité. |
+| `frontend-starter/src/app/shared/components/equalizer/equalizer.html` | En-tête (titre, état « Modifications non enregistrées » / « Enregistré » / « Échec de l'enregistrement », boutons « Par défaut » et « Enregistrer »), boutons d'ambiances (`aria-pressed`), ligne « Tonalité » (−, curseur, +, valeur, explication) et 10 curseurs verticaux (`aria-label` « Gain à 31 Hz »…). |
+| `frontend-starter/src/app/shared/components/equalizer/equalizer.css` | Styles du panneau : ambiances en pastilles, ligne de tonalité, curseurs verticaux (de −12 dB en bas à +12 dB en haut), version mobile. |
+| `frontend-starter/src/app/shared/components/equalizer/equalizer.spec.ts` | 5 tests : ambiances et curseurs affichés ; ambiance, curseur et « Par défaut » ; tonalité d'un demi-ton et libellé ; « Enregistrer » actif seulement avec des modifications ; tonalité désactivée si le navigateur ne la gère pas. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/models/User.js` | Nouveau champ `audioSettings` (sous-document `audioSettingsSchema`), absent tant que l'utilisateur n'a jamais enregistré de réglage. |
+| `backend/src/app.js` | **`GET /api/equalizer-presets`** : ambiances actives, triées par `order`. **`GET /api/users/me/audio-settings`** : réglage de l'utilisateur connecté, ou le réglage par défaut. **`PUT /api/users/me/audio-settings`** : validation de la forme (`parseAudioSettings`), puis vérification que l'ambiance existe et est active dans la base (`flat` et `custom` toujours acceptés), puis `$set` de `audioSettings` avec `runValidators`. Logs `[audio]`. |
+| `backend/src/server.js` | Appel de `ensureDefaultEqualizerPresets()` au démarrage, après les catégories. |
+| `API_CONTRACT.md` | 3 nouvelles routes dans le tableau et une section « Égaliseur » : format `AudioSettings` (`preset`, `bands`, `pitch`, `updatedAt`), réglage par défaut, corps pour revenir à la normale, erreurs ; collection `equalizerpresets`, format `EqualizerPreset`, insertion au démarrage, et effet d'une ambiance masquée. |
+| `frontend-starter/src/app/shared/services/audio-context.service.ts` | `loadPitchShifter()` charge une fois le module AudioWorklet (`/pitch-shifter.worklet.js`). Signal `pitchSupported` à `false` si le navigateur ne le permet pas. |
+| `frontend-starter/src/app/shared/components/track-player/track-player.ts` | Graphe audio : 10 filtres `BiquadFilterNode` (étagère basse, 8 crêtes, étagère haute) entre la source et l'analyseur, puis insertion du processeur de tonalité devant les filtres, une fois chargé. Les gains et la tonalité suivent le service en direct (`setTargetAtTime`, sans clic). **Le visualiseur reçoit la sortie de l'égaliseur** (`equalizerOutput()`) au lieu de la source brute. Nœuds débranchés à la destruction du lecteur. |
+| `frontend-starter/src/app/shared/components/track-player/track-player.html` | Bouton « Égaliseur » (`aria-expanded`) à droite des contrôles, et panneau `<app-equalizer>` affiché en dessous quand il est ouvert. |
+| `frontend-starter/src/app/shared/components/track-player/track-player.css` | Point doré sur le bouton quand un égaliseur ou une tonalité autre que le réglage par défaut est appliqué. |
+| `frontend-starter/src/app/shared/components/icon/icon.ts` | Ajout de l'icône `sliders` (égaliseur). |

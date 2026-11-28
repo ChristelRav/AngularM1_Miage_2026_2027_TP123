@@ -37,3 +37,5 @@ ilay butterchurn  manaraka ilay rythme ilay musique
 -** Categorie Audio+Filtre
 -**Egaliseur
 # - fonctionnalité 
+
+PLaylist par defaut ou ajout dans une play list

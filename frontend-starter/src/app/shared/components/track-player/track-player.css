@@ -42,3 +42,17 @@ audio { display: none; }
 .time { font-size: 0.82rem; font-variant-numeric: tabular-nums; color: var(--muted); }
 
 .spectrum { width: 5rem; height: 1.6rem; margin-left: auto; }
+
+/* Gold dot on the button while a non-default equalizer or key is applied. */
+.eq-toggle { position: relative; }
+.eq-toggle.tuned::after {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.15rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  content: '';
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+}

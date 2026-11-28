@@ -12,8 +12,11 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { EQ_FREQUENCIES } from '../../models/audio-settings.model';
 import { AudioContextService } from '../../services/audio-context.service';
+import { EqualizerService } from '../../services/equalizer.service';
 import { ThemeService } from '../../services/theme.service';
+import { EqualizerComponent } from '../equalizer/equalizer';
 import { IconComponent } from '../icon/icon';
 
 /** Number of bars of the waveform, whatever the track length. */
@@ -21,17 +24,23 @@ const WAVEFORM_BARS = 96;
 const SPECTRUM_BARS = 16;
 /** Seconds moved by the arrow keys on the waveform. */
 const SEEK_STEP = 5;
+/** Width of the equalizer's peaking bands (about one octave each). */
+const EQ_Q = 1.4;
+/** Time constant of a gain change (s): smooth, without clicks while a slider moves. */
+const EQ_SMOOTHING = 0.03;
 
 /**
  * Audio player drawn with the Web Audio API:
  * - waveform of the whole track (decodeAudioData), clickable to seek, played part highlighted;
  * - live frequency spectrum (AnalyserNode) while the track plays.
  * The <audio> element stays the source (play, pause, position) and is routed through the audio graph:
- * MediaElementSource → Analyser → destination.
+ * MediaElementSource → pitch shifter (AudioWorklet) → 10 equalizer filters → Analyser → destination.
+ * The output of the equalizer (not the raw source) is handed to the background visualizer, so that
+ * it reacts to what the user actually hears.
  */
 @Component({
   selector: 'app-track-player',
-  imports: [IconComponent],
+  imports: [IconComponent, EqualizerComponent],
   templateUrl: './track-player.html',
   styleUrl: './track-player.css',
 })
@@ -46,6 +55,7 @@ export class TrackPlayerComponent {
   private readonly audioContext = inject(AudioContextService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly theme = inject(ThemeService);
+  readonly equalizer = inject(EqualizerService);
   private readonly audio = viewChild.required<ElementRef<HTMLAudioElement>>('audio');
   private readonly waveform = viewChild.required<ElementRef<HTMLCanvasElement>>('waveform');
   private readonly spectrum = viewChild.required<ElementRef<HTMLCanvasElement>>('spectrum');
@@ -70,6 +80,12 @@ export class TrackPlayerComponent {
 
   private analyser: AnalyserNode | null = null;
   private source: MediaElementAudioSourceNode | null = null;
+  /** Equalizer filters, from the bass to the treble; the last one is the node given to the visualizer. */
+  private filters: BiquadFilterNode[] = [];
+  /** Inserted between the source and the equalizer once its AudioWorklet module is loaded. */
+  private pitchShifter: AudioWorkletNode | null = null;
+  private destroyed = false;
+  private readonly graphReady = signal(false);
   private frequencies = new Uint8Array(0);
   private frame = 0;
   private decodeVersion = 0;
@@ -84,7 +100,21 @@ export class TrackPlayerComponent {
       this.analyser.fftSize = 256;
       this.analyser.smoothingTimeConstant = 0.8;
       this.frequencies = new Uint8Array(this.analyser.frequencyBinCount);
-      this.source.connect(this.analyser).connect(context.destination);
+      // Shelves on the two ends (everything below 31 Hz / above 16 kHz), peaks in between.
+      const bands = this.equalizer.settings().bands;
+      this.filters = EQ_FREQUENCIES.map(
+        (frequency, i) =>
+          new BiquadFilterNode(context, {
+            type: i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking',
+            frequency,
+            Q: EQ_Q,
+            gain: bands[i] ?? 0,
+          }),
+      );
+      const output = this.filters.reduce<AudioNode>((node, filter) => node.connect(filter), this.source);
+      output.connect(this.analyser).connect(context.destination);
+      this.graphReady.set(true);
+      void this.insertPitchShifter();
       // Autoplay may have fired `play` before this graph existed: hand the source to the visualizer now.
       if (!this.audio().nativeElement.paused) this.onPlay();
 
@@ -92,6 +122,21 @@ export class TrackPlayerComponent {
       const observer = new ResizeObserver(() => this.width.set(canvas.clientWidth));
       observer.observe(canvas);
       this.destroyRef.onDestroy(() => observer.disconnect());
+    });
+
+    // Live key change (the pitch shifter cross-fades internally: no click).
+    effect(() => {
+      const pitch = this.equalizer.settings().pitch;
+      if (!this.graphReady() || !this.pitchShifter) return;
+      this.pitchShifter.parameters.get('semitones')?.setValueAtTime(pitch, this.audioContext.get().currentTime);
+    });
+
+    // Live equalizer: each change of the settings moves the filter gains smoothly.
+    effect(() => {
+      const bands = this.equalizer.settings().bands;
+      if (!this.graphReady()) return;
+      const now = this.audioContext.get().currentTime;
+      this.filters.forEach((filter, i) => filter.gain.setTargetAtTime(bands[i] ?? 0, now, EQ_SMOOTHING));
     });
 
     // Redraw on progress, decode, resize, and theme change (colors come from CSS variables).
@@ -107,7 +152,10 @@ export class TrackPlayerComponent {
       this.releasePlayingSource();
       cancelAnimationFrame(this.frame);
       this.decodeVersion++;
+      this.destroyed = true;
+      this.pitchShifter?.disconnect();
       this.source?.disconnect();
+      for (const filter of this.filters) filter.disconnect();
       this.analyser?.disconnect();
     });
   }
@@ -124,7 +172,8 @@ export class TrackPlayerComponent {
 
   onPlay(): void {
     this.playing.set(true);
-    if (this.source) this.audioContext.playingSource.set(this.source);
+    const output = this.equalizerOutput();
+    if (output) this.audioContext.playingSource.set(output);
     cancelAnimationFrame(this.frame);
     this.frame = requestAnimationFrame(this.tick);
   }
@@ -184,7 +233,28 @@ export class TrackPlayerComponent {
 
   /** Only clears the shared source if it is still ours (another player may have started meanwhile). */
   private releasePlayingSource(): void {
-    if (this.source && this.audioContext.playingSource() === this.source) this.audioContext.playingSource.set(null);
+    const output = this.equalizerOutput();
+    if (output && this.audioContext.playingSource() === output) this.audioContext.playingSource.set(null);
+  }
+
+  /**
+   * Loads the pitch shifter (once per AudioContext) and inserts it in front of the equalizer:
+   * source → pitch shifter → filters. If the browser cannot load it, the graph stays without it.
+   */
+  private async insertPitchShifter(): Promise<void> {
+    const loaded = await this.audioContext.loadPitchShifter();
+    if (!loaded || this.destroyed || !this.source || !this.filters.length) return;
+    const context = this.audioContext.get();
+    this.pitchShifter = new AudioWorkletNode(context, 'pitch-shifter', {
+      parameterData: { semitones: this.equalizer.settings().pitch },
+    });
+    this.source.disconnect(this.filters[0]);
+    this.source.connect(this.pitchShifter).connect(this.filters[0]);
+  }
+
+  /** Sound after the equalizer: what the user hears, and what the visualizer listens to (choice 2). */
+  private equalizerOutput(): AudioNode | null {
+    return this.filters.at(-1) ?? this.source;
   }
 
   private seek(time: number): void {

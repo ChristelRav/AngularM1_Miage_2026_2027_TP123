@@ -6,6 +6,7 @@ import { Friendship } from "./models/Friendship.js";
 import { Playlist } from "./models/Playlist.js";
 import { LEGACY_COLLECTION } from "./migrations/migrate-track-categories.js";
 import { ensureDefaultCategories } from "./seeds/categories.seed.js";
+import { ensureDefaultEqualizerPresets } from "./seeds/equalizer-presets.seed.js";
 
 // Le port et l'URI viennent de l'environnement du backend, jamais d'Angular.
 const port = process.env.PORT || 3000;
@@ -85,6 +86,13 @@ try {
   }
 } catch (error) {
   console.error("[startup] Impossible de préparer les catégories par défaut", error);
+  throw error;
+}
+
+try {
+  await ensureDefaultEqualizerPresets();
+} catch (error) {
+  console.error("[startup] Impossible de préparer les ambiances d'égaliseur", error);
   throw error;
 }
 

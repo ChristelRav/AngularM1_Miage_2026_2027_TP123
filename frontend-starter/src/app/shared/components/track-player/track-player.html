@@ -41,4 +41,20 @@
   </button>
   <span class="time">{{ elapsedLabel() }} / {{ durationLabel() }}</span>
   <canvas #spectrum class="spectrum" aria-hidden="true"></canvas>
+  <button
+    type="button"
+    class="btn-icon eq-toggle"
+    [class.btn-ghost]="!equalizer.panelOpen()"
+    [class.tuned]="equalizer.settings().preset !== 'flat' || equalizer.settings().pitch !== 0"
+    (click)="equalizer.togglePanel()"
+    [attr.aria-expanded]="equalizer.panelOpen()"
+    aria-label="Égaliseur"
+    title="Égaliseur"
+  >
+    <app-icon name="sliders" />
+  </button>
 </div>
+
+@if (equalizer.panelOpen()) {
+  <app-equalizer />
+}

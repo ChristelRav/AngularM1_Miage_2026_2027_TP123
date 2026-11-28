@@ -11,6 +11,9 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | POST | `/auth/login` | `{email,password}` | `200 {token,user}` |
 | GET | `/users/me` | JWT | `200 User` |
 | PUT | `/users/me` | `{name}` + JWT | `200 User` |
+| GET | `/equalizer-presets` | JWT | `200 EqualizerPreset[]` : ambiances communes actives, dans l'ordre d'affichage |
+| GET | `/users/me/audio-settings` | JWT | `200 AudioSettings` de l'utilisateur (égaliseur par défaut s'il n'en a pas) |
+| PUT | `/users/me/audio-settings` | `{preset, bands, pitch}` + JWT | `200 AudioSettings` enregistré |
 | GET | `/users/search?q=clara` | JWT | `200 UserSearchResult[]`, utilisateurs dont le nom contient `q` |
 | GET | `/users/:userId/tracks?page=1&limit=5` | JWT | `200 UserTracksPage` : pistes visibles de l'utilisateur (`public`, plus `friendly` si ami) |
 | GET | `/users/:userId/tracks/:trackId/audio` | JWT | flux audio d'une piste visible |
@@ -77,6 +80,26 @@ Collection `friendships` : `{_id, user1Id, user2Id, requestedBy, status, created
 - `GET /friendships/received` : demandes `PENDING` dont l'utilisateur est le destinataire, les plus récentes d'abord (utilisées par la cloche de notification). `GET /friendships/sent` : demandes `PENDING` envoyées par l'utilisateur.
 - `PATCH /friendships/:id/accept` et `PATCH /friendships/:id/reject` : sans corps. Seul le **destinataire** d'une demande `PENDING` peut y répondre. Erreurs : `400` identifiant invalide ; `401` ; `403` l'expéditeur tente de répondre à sa propre demande ; `404` demande inconnue ou dont l'utilisateur ne fait pas partie ; `409` demande déjà traitée.
 - `GET /friends` : relations `ACCEPTED` de l'utilisateur, triées de la plus récente à la plus ancienne.
+
+### Égaliseur
+
+Le réglage de l'égaliseur est enregistré dans le document de l'utilisateur (`users.audioSettings`) : il le retrouve sur tous ses appareils. MongoDB ne stocke que des valeurs. Le lecteur Angular recrée ses filtres Web Audio à partir d'elles, et le visualiseur MilkDrop écoute la sortie de l'égaliseur : il réagit au son réellement entendu.
+
+`AudioSettings` : `{preset, bands, pitch, updatedAt}`.
+- `preset` : slug d'une ambiance de la collection `equalizerpresets` (voir ci-dessous), ou `custom` (curseurs déplacés à la main). `flat` (« Normal », réglage par défaut) et `custom` sont toujours acceptés, même si la base est vide.
+- `bands` : 10 gains en dB, de −12 à +12, pour les fréquences fixes 31, 62, 125, 250, 500 Hz, 1, 2, 4, 8 et 16 kHz (définies côté client). Les valeurs sont arrondies au dixième de dB.
+- `pitch` : tonalité en demi-tons, nombre entier de −12 à +12 (0 = tonalité d'origine ; ±12 = une octave). La vitesse du morceau ne change pas. Champ facultatif dans le `PUT` (0 s'il est absent). Les préréglages ne modifient pas la tonalité.
+- `updatedAt` : date du dernier enregistrement, ou `null` si l'utilisateur n'a jamais réglé l'égaliseur.
+
+- `GET /users/me/audio-settings` : un compte sans réglage reçoit le réglage par défaut (`flat`, toutes les bandes à 0 dB, `pitch` à 0). Erreurs : `401` ; `404` utilisateur inconnu.
+- `PUT /users/me/audio-settings` : corps `{ "preset": "rock", "bands": [5, 4, 3, 1, -1, -1, 1, 3, 4, 5] }`, qui remplace le réglage. Pour **revenir à la normale**, envoyer `{ "preset": "flat", "bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "pitch": 0 }`. Erreurs : `400` préréglage mal formé (lettres minuscules, chiffres et tirets), ambiance inconnue ou désactivée dans la base, nombre de bandes différent de 10, gain non numérique ou hors de [−12, 12], ou `pitch` non entier ou hors de [−12, 12] ; `401` ; `404` utilisateur inconnu.
+
+**Ambiances communes.** Collection `equalizerpresets` : `{_id, slug, label, bands, order, isActive, createdAt, updatedAt}`. `slug` est unique (lettres minuscules, chiffres et tirets), `bands` contient 10 gains de −12 à +12 dB, `order` fixe la position dans la liste, et `isActive: false` retire une ambiance de la liste sans la supprimer. Les 7 ambiances par défaut (`flat` « Normal », `rock`, `electro`, `lofi`, `christmas` « Noël », `feerique`, `horror` « Horreur ») sont insérées au démarrage du backend, identifiées par leur `slug` : un redémarrage ne crée pas de doublon et ne modifie pas une ambiance retouchée dans la base. Ajouter, modifier ou désactiver une ambiance se fait dans MongoDB, sans changer le code.
+
+`EqualizerPreset` (réponse) : `{slug, label, bands}`.
+
+- `GET /equalizer-presets` : ambiances actives, triées par `order`. Erreur : `401`.
+- Le réglage d'un utilisateur garde ses propres `bands` : désactiver une ambiance ne change pas le son de ceux qui l'avaient choisie (l'interface l'affiche alors comme « Personnalisé »).
 
 ### Recherche d'utilisateurs et musiques visibles
 

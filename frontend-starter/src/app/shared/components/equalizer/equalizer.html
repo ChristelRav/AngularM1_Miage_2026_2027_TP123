@@ -1,0 +1,104 @@
+<section class="equalizer" aria-labelledby="equalizer-title">
+  <div class="eq-head">
+    <h3 id="equalizer-title"><app-icon name="sliders" />Égaliseur</h3>
+    <span class="save-state" aria-live="polite">
+      @if (equalizer.saveState() === 'saving') {
+        Enregistrement…
+      } @else if (equalizer.saveState() === 'error') {
+        <span class="save-error"><app-icon name="alert" />Échec de l’enregistrement</span>
+      } @else if (equalizer.dirty()) {
+        <span class="unsaved">Modifications non enregistrées</span>
+      } @else if (equalizer.saveState() === 'saved') {
+        <app-icon name="check" />Enregistré
+      }
+    </span>
+    <button type="button" class="btn-ghost reset" (click)="equalizer.reset()" [disabled]="isDefault()">
+      <app-icon name="refresh" />Par défaut
+    </button>
+    <button
+      type="button"
+      class="save"
+      (click)="equalizer.save()"
+      [disabled]="!equalizer.dirty() || equalizer.saveState() === 'saving'"
+    >
+      <app-icon name="save" />Enregistrer
+    </button>
+  </div>
+
+  <div class="presets" role="group" aria-label="Ambiances">
+    @for (preset of presets(); track preset.slug) {
+      <button
+        type="button"
+        class="preset"
+        [class.active]="equalizer.settings().preset === preset.slug"
+        [attr.aria-pressed]="equalizer.settings().preset === preset.slug"
+        (click)="equalizer.applyPreset(preset)"
+      >
+        {{ preset.label }}
+      </button>
+    }
+    @if (isCustom()) {
+      <span class="preset active custom" aria-current="true">Personnalisé</span>
+    }
+  </div>
+
+  <div class="pitch">
+    <span class="pitch-title" id="pitch-title">Tonalité</span>
+    <button
+      type="button"
+      class="btn-icon btn-ghost"
+      (click)="equalizer.setPitch(equalizer.settings().pitch - 1)"
+      [disabled]="!pitchSupported() || equalizer.settings().pitch <= pitchMin"
+      aria-label="Baisser d’un demi-ton"
+    >
+      −
+    </button>
+    <input
+      type="range"
+      [min]="pitchMin"
+      [max]="pitchMax"
+      step="1"
+      [value]="equalizer.settings().pitch"
+      (input)="onPitch($event)"
+      [disabled]="!pitchSupported()"
+      aria-labelledby="pitch-title"
+      [attr.aria-valuetext]="pitchLabel()"
+    />
+    <button
+      type="button"
+      class="btn-icon btn-ghost"
+      (click)="equalizer.setPitch(equalizer.settings().pitch + 1)"
+      [disabled]="!pitchSupported() || equalizer.settings().pitch >= pitchMax"
+      aria-label="Monter d’un demi-ton"
+    >
+      +
+    </button>
+    <span class="pitch-value" [class.shifted]="equalizer.settings().pitch !== 0" aria-hidden="true">{{ pitchLabel() }}</span>
+    <small class="pitch-hint">
+      @if (pitchSupported()) {
+        La vitesse ne change pas. Un écart de plus de quelques demi-tons ajoute un léger grain.
+      } @else {
+        Votre navigateur ne permet pas de changer la tonalité.
+      }
+    </small>
+  </div>
+
+  <div class="bands">
+    @for (band of bands(); track band.index) {
+      <label class="band">
+        <span class="gain" aria-hidden="true">{{ gainLabel(band.gain) }}</span>
+        <input
+          type="range"
+          [min]="min"
+          [max]="max"
+          step="1"
+          [value]="band.gain"
+          (input)="onSlide(band.index, $event)"
+          [attr.aria-label]="'Gain à ' + band.label"
+          [attr.aria-valuetext]="gainLabel(band.gain)"
+        />
+        <span class="freq">{{ band.label }}</span>
+      </label>
+    }
+  </div>
+</section>

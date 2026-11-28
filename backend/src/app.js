@@ -9,6 +9,8 @@ import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { Acces } from "./models/Acces.js";
 import { User } from "./models/User.js";
+import { audioSettingsToPublic, CUSTOM_PRESET, DEFAULT_PRESET, parseAudioSettings } from "./models/AudioSettings.js";
+import { EqualizerPreset } from "./models/EqualizerPreset.js";
 import { Track } from "./models/Track.js";
 import { Category, CATEGORY_TYPES } from "./models/Category.js";
 import { Friendship, orderedPair } from "./models/Friendship.js";
@@ -524,6 +526,66 @@ export function createApp() {
       res.json(user.toPublic());
     } catch (error) {
       console.error("[user] Erreur de mise à jour du profil", error);
+      next(error);
+    }
+  });
+
+  /** Ambiances d'égaliseur communes (Rock, Lo-fi…), actives, dans l'ordre d'affichage. */
+  app.get("/api/equalizer-presets", auth, async (_req, res, next) => {
+    try {
+      const presets = await EqualizerPreset.find({ isActive: true }).sort({ order: 1, label: 1 });
+      res.json(presets.map((preset) => preset.toPublic()));
+    } catch (error) {
+      console.error("[audio] Erreur de lecture des ambiances d'égaliseur", error);
+      next(error);
+    }
+  });
+
+  /** Égaliseur de l'utilisateur connecté (l'égaliseur par défaut s'il ne l'a jamais réglé). */
+  app.get("/api/users/me/audio-settings", auth, async (req, res, next) => {
+    try {
+      const user = await User.findById(req.auth.sub).select("audioSettings");
+      if (!user) {
+        console.warn(`[audio] Utilisateur introuvable : ${req.auth.sub}`);
+        return res.status(404).json({ message: "Utilisateur inconnu" });
+      }
+      res.json(audioSettingsToPublic(user.audioSettings));
+    } catch (error) {
+      console.error("[audio] Erreur de lecture de l'égaliseur", error);
+      next(error);
+    }
+  });
+
+  /**
+   * Remplace l'égaliseur de l'utilisateur connecté : { preset, bands[10] }.
+   * Revenir à la normale = envoyer le préréglage « flat » (toutes les bandes à 0 dB).
+   */
+  app.put("/api/users/me/audio-settings", auth, async (req, res, next) => {
+    try {
+      const { settings, error } = parseAudioSettings(req.body);
+      if (error) {
+        console.warn(`[audio] Égaliseur refusé pour ${req.auth.sub} : ${error}`);
+        return res.status(400).json({ message: error });
+      }
+      // Une ambiance nommée doit exister et être active dans la base (« flat » et « custom » toujours acceptés).
+      const named = ![DEFAULT_PRESET, CUSTOM_PRESET].includes(settings.preset);
+      if (named && !(await EqualizerPreset.exists({ slug: settings.preset, isActive: true }))) {
+        console.warn(`[audio] Ambiance inconnue pour ${req.auth.sub} : ${settings.preset}`);
+        return res.status(400).json({ message: "Ambiance d'égaliseur inconnue" });
+      }
+      const user = await User.findByIdAndUpdate(
+        req.auth.sub,
+        { $set: { audioSettings: settings } },
+        { new: true, runValidators: true },
+      ).select("audioSettings");
+      if (!user) {
+        console.warn(`[audio] Utilisateur introuvable : ${req.auth.sub}`);
+        return res.status(404).json({ message: "Utilisateur inconnu" });
+      }
+      console.log(`[audio] Égaliseur enregistré pour ${user.id} (${settings.preset})`);
+      res.json(audioSettingsToPublic(user.audioSettings));
+    } catch (error) {
+      console.error("[audio] Erreur d'enregistrement de l'égaliseur", error);
       next(error);
     }
   });

@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
+import { audioSettingsSchema } from "./AudioSettings.js";
 
 /*
  * Un schéma Mongoose décrit la forme des documents MongoDB et leurs règles de
@@ -17,6 +18,9 @@ const schema = new mongoose.Schema(
     },
     // select:false empêche de renvoyer le hash par défaut dans les requêtes.
     passwordHash: { type: String, required: true, select: false },
+    // Égaliseur choisi par l'utilisateur. Absent pour les comptes qui ne l'ont jamais
+    // réglé : l'API renvoie alors l'égaliseur par défaut (toutes les bandes à 0 dB).
+    audioSettings: { type: audioSettingsSchema, default: undefined },
   },
   { timestamps: true },
 );
