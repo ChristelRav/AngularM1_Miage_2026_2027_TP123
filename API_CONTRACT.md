@@ -15,6 +15,7 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | GET | `/users/me/audio-settings` | JWT | `200 AudioSettings` de l'utilisateur (égaliseur par défaut s'il n'en a pas) |
 | PUT | `/users/me/audio-settings` | `{preset, bands, pitch}` + JWT | `200 AudioSettings` enregistré |
 | GET | `/users/search?q=clara` | JWT | `200 UserSearchResult[]`, utilisateurs dont le nom contient `q` |
+| GET | `/discover/tracks?source=public&page=1&limit=10` | JWT | `200 DiscoverPage` : musiques publiques des autres (`public`) ou des amis (`friends`), les plus récentes d'abord |
 | GET | `/users/:userId/tracks?page=1&limit=5` | JWT | `200 UserTracksPage` : pistes visibles de l'utilisateur (`public`, plus `friendly` si ami) |
 | GET | `/users/:userId/tracks/:trackId/audio` | JWT | flux audio d'une piste visible |
 | GET | `/users/:userId/tracks/:trackId/cover` | JWT | image de couverture d'une piste visible |
@@ -119,6 +120,17 @@ Les routes `/tracks/...` restent réservées au propriétaire. La lecture passe 
 
 - `GET /users/:userId/tracks` : paramètres `page` (défaut 1) et `limit` (défaut 5, maximum 20), pistes les plus récentes d'abord. Erreurs : `400` « Identifiant d'utilisateur invalide » ; `400` si `:userId` est l'utilisateur connecté (ses pistes sont dans `GET /tracks`) ; `401` ; `404` « Utilisateur inconnu ».
 - `GET /users/:userId/tracks/:trackId/audio|cover` : mêmes erreurs, plus `400` identifiant de piste invalide, et `404` « Piste inconnue » / « Couverture inconnue » si la piste n'existe pas, n'appartient pas à cet utilisateur, n'est pas visible (privée, ou `friendly` sans amitié) ou n'a pas de couverture. La réponse est la même dans tous ces cas. `404` si le dernier segment n'est ni `audio` ni `cover`.
+
+### Découvrir
+
+`GET /discover/tracks` liste les musiques des **autres** utilisateurs, de la plus récente à la plus ancienne (à date égale, par `_id` décroissant, pour un ordre stable entre les pages).
+
+| `source` | Musiques renvoyées |
+|---|---|
+| `public` (défaut) | Toutes les musiques `public` des autres utilisateurs (jamais les siennes) |
+| `friends` | Les musiques `public` et `friendly` des amis (`Friendship` `ACCEPTED`) ; jamais `privé` |
+
+Paramètres : `page` (défaut 1) et `limit` (défaut 10, maximum 20). `DiscoverPage` (réponse) : `{source, items: DiscoverTrack[], page, limit, total, pages}`. `DiscoverTrack` = `SharedTrack` (voir « Musiques visibles ») avec en plus `owner: {id, name}`, l'auteur (son nom seulement, jamais son email). `audioUrl` et `coverUrl` pointent vers `/users/:ownerId/tracks/:trackId/audio|cover`, qui revérifient les droits à chaque requête. Un index `{accesId, createdAt}` sur `tracks` garde le tri rapide. Erreurs : `400` si `source` n'est ni `public` ni `friends` ; `401`.
 
 ### Playlists
 

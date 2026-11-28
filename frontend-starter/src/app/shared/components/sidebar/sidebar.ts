@@ -51,7 +51,7 @@ export class SidebarComponent {
       id: 'home',
       title: 'Accueil',
       links: [
-        { path: '/discover', label: 'Découvrir', icon: 'compass', soon: true },
+        { path: '/discover', label: 'Découvrir', icon: 'compass' },
         { path: '/dashboard', label: 'Dashboard', icon: 'layout-dashboard' },
       ],
     },

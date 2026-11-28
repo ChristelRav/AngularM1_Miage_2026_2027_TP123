@@ -1090,3 +1090,31 @@ Met a jour le UserTrack pour qu'il soit capable d'enregistrer dans une playlist 
 | `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.ts` | Injection de `MatDialog` et nouvelle méthode `saveToPlaylist(track)`, qui ouvre le pop-up avec l'identifiant et le titre de la musique. |
 | `frontend-starter/src/app/components/user-tracks-page/user-tracks-page.spec.ts` | Nouveau test : le bouton ouvre le pop-up pour la bonne musique. |
 | `frontend-starter/src/app/shared/components/icon/icon.ts` | Ajout de l'icône `list-plus` (ajouter à une liste). |
+
+# Implementation de discover
+## Prompt
+Dans dicover il y a musique public et musqiue de mes amis tu vas l'implementer
+Dans musique public on vas afficher tous les musique avec leur auteur ou user avec la capacité de les écouter et les mettre dans un playlist mais tu vas mettre les musiques du plus récent pu plus ancient avec un systeme de pagination
+Dans musique des mes mes amis tu vas faire comme celle de tout a l'heure ce sont seulment les  musique des amis qui sont public et friendly
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `frontend-starter/src/app/components/discover-page/discover-page.spec.ts` | 4 tests : musiques publiques avec leur auteur (lien `/users/:id`) dans l'ordre reçu du serveur, puis page suivante ; passage à l'onglet « Musiques de mes amis » à partir de la page 1 ; lecture par l'URL du propriétaire, qui continue en changeant d'onglet, et message quand la liste est vide ; ouverture du pop-up « Enregistrer dans… ». |
+| `backend/test/discover.test.js` | `401` sans JWT et `400` pour une source inconnue (refusée avant MongoDB) ; présence de l'index `{accesId, createdAt}`. Test d'intégration (si `MONGODB_TEST_URI` est défini) : onglet public sans ses propres musiques, dans l'ordre du plus récent au plus ancien, avec l'auteur (nom, sans email) et l'URL de lecture ; onglet amis avec les musiques `public` et `friendly` d'une amie, sans ses musiques privées ni celles d'un inconnu ; pagination stable ; liste vide pour un utilisateur sans amis. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/app.js` | Nouvelle route **`GET /api/discover/tracks?source=public\|friends&page&limit`** (constante `DISCOVER_SOURCES`, `400` pour une autre source). `public` : pistes `public` dont l'auteur n'est pas l'utilisateur connecté. `friends` : pistes `public` et `friendly` des amis (`friendIdsOf`). Tri `createdAt` puis `_id` décroissants, pour un ordre stable entre les pages ; `limit` de 10 par défaut, 20 au maximum. Chaque piste reçoit `owner: {id, name}` (noms lus en une seule requête). Nouvelle fonction **`sharedTrackToPublic()`** : la mise en forme d'une piste vue par un autre utilisateur, partagée avec la route `GET /api/users/:userId/tracks`, qui l'utilise désormais. Les URL de lecture passent par `/api/users/:ownerId/tracks/:trackId/audio\|cover`, qui revérifient les droits à chaque requête. Logs `[discover]`. |
+| `backend/src/models/Track.js` | Nouvel index `{ accesId: 1, createdAt: -1 }`, pour garder rapide le tri des musiques publiques par date. |
+| `API_CONTRACT.md` | Nouvelle ligne `GET /discover/tracks` dans le tableau et section « Découvrir » : contenu de chaque onglet, ordre, paramètres, format `DiscoverPage` / `DiscoverTrack` (`SharedTrack` + `owner`), index et erreurs. |
+| `frontend-starter/src/app/shared/models/user.model.ts` | Nouveaux types `DiscoverSource` (`public` ou `friends`), `DiscoverTrack` (musique visible + auteur) et `DiscoverPage`. |
+| `frontend-starter/src/app/shared/services/user.service.ts` | Nouvelle méthode `discover(source, page, limit)`, qui appelle `GET /api/discover/tracks` et traduit les erreurs en messages lisibles. |
+| `frontend-starter/src/app/components/discover-page/discover-page.ts` | Remplace la page d'attente par la vraie page. Les deux onglets sont conservés : `selectTab()` recharge à partir de la page 1. Signals de pagination (`tracks`, `page`, `limit`, `total`, `loading`, `error`) ; un compteur ignore une réponse arrivée après un autre changement d'onglet ou de page. Lecture : audio en `Blob`, `ObjectURL` révoquée, musique suivante à la fin d'une piste, lecture conservée en changeant d'onglet ou de page. `saveToPlaylist()` ouvre le pop-up « Enregistrer dans… ». Paginator Material traduit en français. |
+| `frontend-starter/src/app/components/discover-page/discover-page.html` | Bloc « En lecture » (« musique de *auteur* ») avec `app-track-player` ; onglets ; description de l'onglet ; liste des musiques (pochette, titre, « par *auteur* » cliquable, format, accès, taille, date, bouton « Enregistrer dans une playlist », bouton ▶ avec `aria-label` « Lire *titre* de *auteur* ») ; message adapté si la liste est vide ; message d'erreur avec « Réessayer » ; `mat-paginator`. |
+| `frontend-starter/src/app/components/discover-page/discover-page.css` | Styles des onglets (conservés), du bloc « En lecture », de la liste (ligne en cours surlignée, auteur, badges, spinner), de l'état vide et de la version mobile. Suppression des styles de la page d'attente. |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.ts` | Le lien « Découvrir » n'affiche plus la mention « Bientôt ». |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.spec.ts` | Test mis à jour : seule la page « Albums » reste marquée « Bientôt ».

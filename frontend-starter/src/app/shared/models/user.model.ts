@@ -44,3 +44,21 @@ export interface UserTracksPage {
   total: number;
   pages: number;
 }
+
+/** Tabs of the Discover page: public tracks of everyone, or tracks of the user's friends. */
+export type DiscoverSource = 'public' | 'friends';
+
+/** Track of the Discover page: a visible track plus its author (name only). */
+export interface DiscoverTrack extends SharedTrack {
+  owner: { id: string; name: string };
+}
+
+/** Page of `GET /api/discover/tracks`, newest tracks first. */
+export interface DiscoverPage {
+  source: DiscoverSource;
+  items: DiscoverTrack[];
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+}

@@ -56,6 +56,6 @@ describe('SidebarComponent', () => {
     const soon = [...element.querySelectorAll('a')]
       .filter((link) => link.querySelector('.soon'))
       .map((link) => link.getAttribute('href'));
-    expect(soon).toEqual(['/discover', '/albums']);
+    expect(soon).toEqual(['/albums']);
   });
 });

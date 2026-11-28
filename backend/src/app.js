@@ -150,6 +150,9 @@ async function friendIdsOf(userId) {
 const PUBLIC_ACCES = ["public"];
 const FRIEND_VISIBLE_ACCES = ["public", "friendly"];
 
+/** Onglets de la page Découvrir. */
+const DISCOVER_SOURCES = ["public", "friends"];
+
 /** Longueur de la recherche d'utilisateurs, et nombre maximal de résultats. */
 const USER_SEARCH_MIN = 2;
 const USER_SEARCH_MAX = 50;
@@ -214,6 +217,28 @@ async function trackVisibilityFor(viewerId) {
     if (ownerId === String(viewerId)) return true;
     if (publicId && accesId === publicId) return true;
     return Boolean(friendlyId) && accesId === friendlyId && friendIds.has(ownerId);
+  };
+}
+
+/**
+ * Piste d'un autre utilisateur, telle qu'envoyée au client (page d'un utilisateur, Découvrir).
+ * Les fichiers passent par /api/users/:ownerId/tracks/:trackId/audio|cover, qui revérifient les droits.
+ * Le nom de stockage des fichiers n'est jamais exposé.
+ */
+function sharedTrackToPublic(track, { accesNames, categoriesByTrack }) {
+  const id = String(track._id);
+  const fileUrl = (file) => `/api/users/${String(track.ownerId)}/tracks/${id}/${file}`;
+  return {
+    id,
+    title: track.title,
+    originalName: track.originalName,
+    mimeType: track.mimeType,
+    size: track.size,
+    createdAt: track.createdAt,
+    accesName: accesNames.get(String(track.accesId)),
+    categories: categoriesByTrack.get(id) ?? [],
+    coverUrl: track.coverStoredName ? fileUrl("cover") : null,
+    audioUrl: fileUrl("audio"),
   };
 }
 
@@ -1185,6 +1210,67 @@ export function createApp() {
   });
 
   /**
+   * Page Découvrir : musiques des autres utilisateurs, de la plus récente à la plus ancienne, paginées.
+   * - source=public  : toutes les pistes « public » des autres utilisateurs ;
+   * - source=friends : les pistes « public » et « friendly » des amis (Friendship ACCEPTED).
+   * Chaque piste indique son auteur (nom seulement, jamais l'email).
+   */
+  app.get("/api/discover/tracks", auth, async (req, res, next) => {
+    try {
+      const me = req.auth.sub;
+      const source = req.query.source ?? "public";
+      if (!DISCOVER_SOURCES.includes(source)) {
+        console.warn(`[discover] Source invalide pour ${me} : ${source}`);
+        return res.status(400).json({ message: `Source inconnue (attendu : ${DISCOVER_SOURCES.join(" ou ")})` });
+      }
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
+
+      const acces = await Acces.find({
+        accesName: { $in: source === "public" ? PUBLIC_ACCES : FRIEND_VISIBLE_ACCES },
+      }).select("_id accesName");
+      const accesIds = acces.map((item) => item._id);
+      const filter =
+        source === "public"
+          ? { accesId: { $in: accesIds }, ownerId: { $ne: me } }
+          : { accesId: { $in: accesIds }, ownerId: { $in: [...(await friendIdsOf(me))] } };
+
+      const [items, total] = await Promise.all([
+        Track.find(filter)
+          // _id départage deux pistes créées au même instant : l'ordre reste stable d'une page à l'autre.
+          .sort({ createdAt: -1, _id: -1 })
+          .skip((page - 1) * limit)
+          .limit(limit)
+          .select("+coverStoredName")
+          .lean(),
+        Track.countDocuments(filter),
+      ]);
+      const [categoriesByTrack, owners] = await Promise.all([
+        categoriesForTracks(items),
+        User.find({ _id: { $in: items.map((track) => track.ownerId) } }).select("name"),
+      ]);
+      const ownerNames = new Map(owners.map((owner) => [owner.id, owner.name]));
+      const accesNames = new Map(acces.map((item) => [String(item._id), item.accesName]));
+
+      console.log(`[discover] ${items.length} piste(s) ${source} envoyée(s) à ${me} (page ${page} sur ${total} pistes)`);
+      res.json({
+        source,
+        items: items.map((track) => ({
+          ...sharedTrackToPublic(track, { accesNames, categoriesByTrack }),
+          owner: { id: String(track.ownerId), name: ownerNames.get(String(track.ownerId)) ?? "Utilisateur supprimé" },
+        })),
+        page,
+        limit,
+        total,
+        pages: Math.max(1, Math.ceil(total / limit)),
+      });
+    } catch (error) {
+      console.error("[discover] Erreur de lecture des musiques à découvrir", error);
+      next(error);
+    }
+  });
+
+  /**
    * Pistes d'un autre utilisateur visibles par l'utilisateur connecté, paginées et
    * triées de la plus récente à la plus ancienne : « public » pour tous, plus
    * « friendly » si les deux sont amis. Les fichiers sont servis par la route
@@ -1211,25 +1297,13 @@ export function createApp() {
         Track.countDocuments(filter),
       ]);
       const categoriesByTrack = await categoriesForTracks(items);
-      const fileUrl = (track, file) => `/api/users/${owner.id}/tracks/${String(track._id)}/${file}`;
 
       console.log(
         `[users] ${items.length} piste(s) de ${owner.id} envoyée(s) à ${req.auth.sub} (page ${page}, ami : ${isFriend})`,
       );
       res.json({
         user: { id: owner.id, name: owner.name, isFriend },
-        items: items.map((track) => ({
-          id: String(track._id),
-          title: track.title,
-          originalName: track.originalName,
-          mimeType: track.mimeType,
-          size: track.size,
-          createdAt: track.createdAt,
-          accesName: accesNames.get(String(track.accesId)),
-          categories: categoriesByTrack.get(String(track._id)) ?? [],
-          coverUrl: track.coverStoredName ? fileUrl(track, "cover") : null,
-          audioUrl: fileUrl(track, "audio"),
-        })),
+        items: items.map((track) => sharedTrackToPublic(track, { accesNames, categoriesByTrack })),
         page,
         limit,
         total,

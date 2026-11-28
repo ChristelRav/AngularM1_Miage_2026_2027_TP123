@@ -1,11 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { catchError, Observable, throwError } from 'rxjs';
-import { UserSearchResult, UserTracksPage } from '../models/user.model';
+import { DiscoverPage, DiscoverSource, UserSearchResult, UserTracksPage } from '../models/user.model';
 import { httpErrorMessage } from '../utils/http-error';
 
 /**
- * Other users: search by name, then their visible tracks. Which tracks are visible (`public`, plus
+ * Other users: search by name, their visible tracks, and the Discover page. Which tracks are visible (`public`, plus
  * `friendly` for a friend) is decided by the server on every request. Errors are emitted as `Error`
  * objects whose message can be shown as is.
  */
@@ -23,6 +23,13 @@ export class UserService {
     return this.http
       .get<UserTracksPage>(`/api/users/${userId}/tracks`, { params: { page, limit } })
       .pipe(readable({ 404: 'Cet utilisateur n’existe pas ou plus.' }));
+  }
+
+  /** Discover page: public tracks of the other users, or tracks of the friends, newest first. */
+  discover(source: DiscoverSource, page = 1, limit = 10) {
+    return this.http
+      .get<DiscoverPage>('/api/discover/tracks', { params: { source, page, limit } })
+      .pipe(readable());
   }
 
   /** Audio of a visible track, as a Blob (the URL needs the JWT, added by the interceptor). */

@@ -40,3 +40,49 @@ Avant, une playlist ne pouvait contenir que les musiques de son propriétaire. L
   - cette musique se lit via la playlist (`200 audio/mpeg`, 6,5 Mo) ;
   - décocher la retire, et la playlist revient à 1 musique.
 - Non vérifié à la main : le cas « pas de fuite par le partage », qui demande trois comptes de test. Il est couvert par le test d'intégration.
+
+---
+
+# Page Découvrir : musiques publiques et musiques de mes amis
+
+La page Découvrir, qui affichait « Bientôt disponible », est maintenant fonctionnelle. Elle a deux onglets :
+
+| Onglet | Musiques affichées |
+|---|---|
+| **Musiques publiques** | Toutes les musiques `public` des autres utilisateurs (pas les siennes) |
+| **Musiques de mes amis** | Les musiques `public` et `friendly` des amis (`Friendship` `ACCEPTED`), jamais `privé` |
+
+Les musiques sont triées de la **plus récente à la plus ancienne**, avec une **pagination serveur** (10 ou 20 par page). Chacune affiche son **auteur** (lien vers sa page `/users/:id`), se lit dans le lecteur `app-track-player` (avec visualiseur et égaliseur), et peut être enregistrée dans une playlist avec le pop-up « Enregistrer dans… ».
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `frontend-starter/src/app/components/discover-page/discover-page.spec.ts` | 4 tests : musiques publiques avec leur auteur (lien `/users/:id`) dans l'ordre reçu du serveur, puis page suivante ; passage à l'onglet « Musiques de mes amis » à partir de la page 1 ; lecture par l'URL du propriétaire, qui continue en changeant d'onglet, et message quand la liste est vide ; ouverture du pop-up « Enregistrer dans… ». |
+| `backend/test/discover.test.js` | `401` sans JWT et `400` pour une source inconnue (refusée avant MongoDB) ; présence de l'index `{accesId, createdAt}`. Test d'intégration (si `MONGODB_TEST_URI` est défini) : onglet public sans ses propres musiques, dans l'ordre du plus récent au plus ancien, avec l'auteur (nom, sans email) et l'URL de lecture ; onglet amis avec les musiques `public` et `friendly` d'une amie, sans ses musiques privées ni celles d'un inconnu ; pagination stable ; liste vide pour un utilisateur sans amis. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/app.js` | Nouvelle route **`GET /api/discover/tracks?source=public\|friends&page&limit`** (constante `DISCOVER_SOURCES`, `400` pour une autre source). `public` : pistes `public` dont l'auteur n'est pas l'utilisateur connecté. `friends` : pistes `public` et `friendly` des amis (`friendIdsOf`). Tri `createdAt` puis `_id` décroissants, pour un ordre stable entre les pages ; `limit` de 10 par défaut, 20 au maximum. Chaque piste reçoit `owner: {id, name}` (noms lus en une seule requête). Nouvelle fonction **`sharedTrackToPublic()`** : la mise en forme d'une piste vue par un autre utilisateur, partagée avec la route `GET /api/users/:userId/tracks`, qui l'utilise désormais. Les URL de lecture passent par `/api/users/:ownerId/tracks/:trackId/audio\|cover`, qui revérifient les droits à chaque requête. Logs `[discover]`. |
+| `backend/src/models/Track.js` | Nouvel index `{ accesId: 1, createdAt: -1 }`, pour garder rapide le tri des musiques publiques par date. |
+| `API_CONTRACT.md` | Nouvelle ligne `GET /discover/tracks` dans le tableau et section « Découvrir » : contenu de chaque onglet, ordre, paramètres, format `DiscoverPage` / `DiscoverTrack` (`SharedTrack` + `owner`), index et erreurs. |
+| `frontend-starter/src/app/shared/models/user.model.ts` | Nouveaux types `DiscoverSource` (`public` ou `friends`), `DiscoverTrack` (musique visible + auteur) et `DiscoverPage`. |
+| `frontend-starter/src/app/shared/services/user.service.ts` | Nouvelle méthode `discover(source, page, limit)`, qui appelle `GET /api/discover/tracks` et traduit les erreurs en messages lisibles. |
+| `frontend-starter/src/app/components/discover-page/discover-page.ts` | Remplace la page d'attente par la vraie page. Les deux onglets sont conservés : `selectTab()` recharge à partir de la page 1. Signals de pagination (`tracks`, `page`, `limit`, `total`, `loading`, `error`) ; un compteur ignore une réponse arrivée après un autre changement d'onglet ou de page. Lecture : audio en `Blob`, `ObjectURL` révoquée, musique suivante à la fin d'une piste, lecture conservée en changeant d'onglet ou de page. `saveToPlaylist()` ouvre le pop-up « Enregistrer dans… ». Paginator Material traduit en français. |
+| `frontend-starter/src/app/components/discover-page/discover-page.html` | Bloc « En lecture » (« musique de *auteur* ») avec `app-track-player` ; onglets ; description de l'onglet ; liste des musiques (pochette, titre, « par *auteur* » cliquable, format, accès, taille, date, bouton « Enregistrer dans une playlist », bouton ▶ avec `aria-label` « Lire *titre* de *auteur* ») ; message adapté si la liste est vide ; message d'erreur avec « Réessayer » ; `mat-paginator`. |
+| `frontend-starter/src/app/components/discover-page/discover-page.css` | Styles des onglets (conservés), du bloc « En lecture », de la liste (ligne en cours surlignée, auteur, badges, spinner), de l'état vide et de la version mobile. Suppression des styles de la page d'attente. |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.ts` | Le lien « Découvrir » n'affiche plus la mention « Bientôt ». |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.spec.ts` | Test mis à jour : seule la page « Albums » reste marquée « Bientôt ». |
+
+## Vérification
+
+- `ng build` : succès.
+- Frontend (`ng test --watch=false --build-target=gpc:build`) : 52 réussis sur 52.
+- Backend `npm test` : 27 réussis, 0 échec. Les tests d'intégration MongoDB, dont le nouveau, sont ignorés sans `MONGODB_TEST_URI`.
+- Dans l'application, avec le compte démo :
+  - les deux onglets affichent « Karano kokoro, par Clara », qui se lit (« En lecture · musique de Clara ») ;
+  - la lecture continue en changeant d'onglet ;
+  - une source inconnue est refusée (`400`).
+- Limite : la base ne contient qu'une seule musique publique d'un autre utilisateur. L'ordre et la pagination ne sont donc vérifiés que par les tests (test frontend, et test d'intégration backend).

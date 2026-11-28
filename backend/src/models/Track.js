@@ -47,6 +47,8 @@ schema.pre("validate", async function () {
 
 // Cet index accélère la liste des pistes d'un utilisateur triées par date.
 schema.index({ ownerId: 1, createdAt: -1 });
+// Page Découvrir : pistes d'un accès donné (« public »…) triées de la plus récente à la plus ancienne.
+schema.index({ accesId: 1, createdAt: -1 });
 
 /**
  * Convertit un document Mongoose en objet sûr pour le frontend.

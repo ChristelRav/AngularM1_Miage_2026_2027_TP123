@@ -5,6 +5,22 @@
     <p>Écoutez les backing tracks partagées par la communauté et par vos amis.</p>
   </div>
 
+  @if (current(); as track) {
+    <article class="card now-playing" aria-live="polite">
+      <div class="now-head">
+        <span class="now-text">
+          <small>En lecture · musique de {{ track.owner.name }}</small>
+          <b [title]="track.title">{{ track.title }}</b>
+        </span>
+        <button type="button" class="btn-icon btn-ghost" (click)="stop()" aria-label="Arrêter la lecture">
+          <app-icon name="x" />
+        </button>
+      </div>
+      <!-- The existing player: same audio graph, so the MilkDrop background follows it too. -->
+      <app-track-player [src]="audioUrl()" [label]="track.title" (ended)="playNext()" />
+    </article>
+  }
+
   <article class="card">
     <div class="segmented" role="tablist" aria-label="Origine des musiques">
       @for (tab of tabs; track tab.source) {
@@ -17,7 +33,7 @@
           [attr.aria-selected]="source() === tab.source"
           [attr.aria-controls]="'discover-panel'"
           [attr.data-source]="tab.source"
-          (click)="source.set(tab.source)"
+          (click)="selectTab(tab.source)"
         >
           <app-icon [name]="tab.icon" />{{ tab.label }}
         </button>
@@ -26,15 +42,79 @@
 
     @let tab = activeTab();
     <div id="discover-panel" role="tabpanel" [attr.aria-labelledby]="'discover-tab-' + tab.source">
-      <app-coming-soon [icon]="tab.icon" [heading]="tab.heading" [message]="tab.message">
-        <p class="rules">
-          Les droits d’accès actuels seront respectés : vous ne pourrez écouter que les musiques
-          que leur propriétaire a choisi de partager.
+      <p class="description">{{ tab.description }}</p>
+
+      @if (error(); as message) {
+        <p class="error" role="alert">
+          <app-icon name="alert" />{{ message }}
+          <button type="button" class="btn-ghost retry" (click)="load()">Réessayer</button>
         </p>
-        <a class="soon-link" routerLink="/tracks">
-          <app-icon name="music" />Gérer l’accès de mes backing tracks
-        </a>
-      </app-coming-soon>
+      } @else if (loading()) {
+        <p class="muted" aria-live="polite">Chargement…</p>
+      } @else {
+        <ul class="track-list" [attr.aria-label]="tab.label">
+          @for (track of tracks(); track track.id) {
+            <li class="track-row" [class.playing]="current()?.id === track.id">
+              <app-playlist-cover
+                class="track-cover"
+                [covers]="track.coverUrl ? [track.coverUrl] : []"
+                [name]="track.title"
+              />
+              <span class="track-text">
+                <b [title]="track.title">{{ track.title }}</b>
+                <span class="author">
+                  par <a [routerLink]="['/users', track.owner.id]" [attr.aria-label]="'Voir les musiques de ' + track.owner.name">{{ track.owner.name }}</a>
+                </span>
+                <small class="track-meta">
+                  <span class="badge">{{ track.mimeType | audioFormat }}</span>
+                  <span class="badge access" [class.friendly]="track.accesName === 'friendly'">
+                    <app-icon [name]="track.accesName === 'public' ? 'globe' : 'users'" />
+                    {{ track.accesName === 'public' ? 'Public' : 'Amis' }}
+                  </span>
+                  <span>{{ track.size | fileSize }}</span>
+                  <span>·</span>
+                  <time [attr.datetime]="track.createdAt">{{ track.createdAt | shortDate }}</time>
+                </small>
+              </span>
+              <button
+                type="button"
+                class="btn-icon btn-ghost"
+                (click)="saveToPlaylist(track)"
+                [attr.aria-label]="'Enregistrer ' + track.title + ' dans une playlist'"
+                title="Enregistrer dans une playlist"
+              >
+                <app-icon name="list-plus" />
+              </button>
+              <button
+                type="button"
+                class="btn-icon"
+                [class.btn-ghost]="current()?.id !== track.id"
+                (click)="play(track)"
+                [disabled]="loadingTrackId() !== null"
+                [attr.aria-label]="'Lire ' + track.title + ' de ' + track.owner.name"
+              >
+                @if (loadingTrackId() === track.id) {
+                  <span class="spinner" aria-hidden="true"></span>
+                } @else {
+                  <app-icon name="play" />
+                }
+              </button>
+            </li>
+          } @empty {
+            <li class="empty">{{ tab.empty }}</li>
+          }
+        </ul>
+      }
+
+      <mat-paginator
+        [length]="total()"
+        [pageIndex]="page() - 1"
+        [pageSize]="limit()"
+        [pageSizeOptions]="pageSizeOptions"
+        [showFirstLastButtons]="true"
+        (page)="pageChanged($event)"
+        [attr.aria-label]="'Pagination : ' + tab.label"
+      />
     </div>
   </article>
 </section>
