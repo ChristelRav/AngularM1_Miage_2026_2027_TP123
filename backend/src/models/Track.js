@@ -49,6 +49,9 @@ schema.pre("validate", async function () {
 schema.index({ ownerId: 1, createdAt: -1 });
 // Page Découvrir : pistes d'un accès donné (« public »…) triées de la plus récente à la plus ancienne.
 schema.index({ accesId: 1, createdAt: -1 });
+// Un même fichier peut être partagé par plusieurs pistes (import par liste) :
+// cet index rend rapide la vérification « fichier encore utilisé ? » à la suppression.
+schema.index({ storedName: 1 });
 
 /**
  * Convertit un document Mongoose en objet sûr pour le frontend.

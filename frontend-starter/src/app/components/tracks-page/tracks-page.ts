@@ -10,6 +10,7 @@ import {
   ConfirmDialogData,
 } from '../../shared/components/confirm-dialog/confirm-dialog';
 import { TrackPlayerComponent } from '../../shared/components/track-player/track-player';
+import { BatchImportComponent } from '../../shared/components/batch-import/batch-import';
 import { CategoryPickerComponent } from '../../shared/components/category-picker/category-picker';
 import {
   TrackCategoriesDialogComponent,
@@ -39,6 +40,7 @@ export type UploadState =
     IconComponent,
     TrackPlayerComponent,
     CategoryPickerComponent,
+    BatchImportComponent,
     MatPaginatorModule,
     AudioFormatPipe,
     FileSizePipe,
@@ -278,6 +280,12 @@ export class TracksPageComponent implements OnDestroy {
         this.uploadState.set({ status: 'error', message: error.message });
       },
     });
+  }
+
+  /** After a batch import: back to the first page, where the new tracks are (newest first). */
+  batchImported(count: number): void {
+    this.notify(`${count} morceau${count > 1 ? 'x' : ''} importé${count > 1 ? 's' : ''} depuis la liste.`);
+    this.go(1);
   }
 
   private resetUploadForm(): void {

@@ -1,0 +1,200 @@
+<div class="card-header batch-header">
+  <span class="card-icon"><app-icon name="list-music" /></span>
+  <h2 id="batch-import-title">Importation Test</h2>
+  <button
+    type="button"
+    class="btn-icon btn-ghost toggle"
+    [class.open]="expanded()"
+    (click)="toggle()"
+    [attr.aria-expanded]="expanded()"
+    aria-controls="batch-import-content"
+    [attr.aria-label]="(expanded() ? 'Masquer' : 'Afficher') + ' l’import par liste'"
+    [attr.title]="expanded() ? 'Masquer' : 'Afficher'"
+  >
+    <app-icon name="chevron-right" />
+  </button>
+</div>
+
+<!--
+  The content stays in the page when folded (same files, same state), it is only hidden:
+  grid rows 1fr → 0fr animate the height, and `inert` removes it from the keyboard navigation.
+-->
+<div
+  id="batch-import-content"
+  class="collapsible"
+  [class.open]="expanded()"
+  role="region"
+  aria-labelledby="batch-import-title"
+  [attr.inert]="expanded() ? null : ''"
+>
+  <div class="collapsible-inner">
+    <p class="subtitle">
+      Un fichier texte avec un titre par ligne et un seul fichier audio : un morceau est créé pour chaque titre, et tous
+      utilisent ce même fichier audio (enregistré une seule fois sur le serveur, accès privé par défaut).
+    </p>
+
+    <div class="steps">
+      <!-- 1. TXT file -->
+      <div class="step">
+        <span class="step-number" aria-hidden="true">1</span>
+        <label>
+          Liste des titres (.txt)
+          <input #txtInput type="file" accept=".txt,text/plain" (change)="chooseTxt($event)" [disabled]="uploading()" />
+        </label>
+        @if (txtError(); as message) {
+          <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+        } @else if (parsed(); as list) {
+          <p class="step-info">
+            <app-icon name="check" />{{ list.titles.length }} titre{{ list.titles.length > 1 ? 's' : '' }} lu{{ list.titles.length > 1 ? 's' : '' }}
+            dans « {{ txtName() }} »
+          </p>
+          @if (list.duplicates.length) {
+            <p class="hint">Doublons ignorés : {{ list.duplicates.join(', ') }}</p>
+          }
+          @if (list.ignored) {
+            <p class="hint">{{ list.ignored }} titre(s) ignoré(s) : {{ maxTitles }} titres au maximum par import.</p>
+          }
+          @if (list.truncated) {
+            <p class="hint">{{ list.truncated }} titre(s) trop long(s) raccourci(s).</p>
+          }
+        } @else {
+          <p class="hint">Un titre par ligne. Les lignes vides sont ignorées.</p>
+        }
+      </div>
+
+      <!-- 2. One audio file -->
+      <div class="step">
+        <span class="step-number" aria-hidden="true">2</span>
+        <label>
+          Fichier audio (un seul)
+          <input
+            #audioInput
+            type="file"
+            accept=".mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4,audio/x-m4a"
+            (change)="chooseAudio($event)"
+            [disabled]="uploading()"
+          />
+        </label>
+        @if (audioError(); as message) {
+          <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+        } @else if (audio(); as file) {
+          <p class="step-info"><app-icon name="check" />{{ file.name }} · {{ file.size | fileSize }}</p>
+        } @else {
+          <p class="hint">MP3, WAV, OGG ou M4A, 25 Mo maximum.</p>
+        }
+      </div>
+    </div>
+
+    <!-- 3. Preview -->
+    @if (parsed()) {
+      <div class="preview">
+        <div class="row">
+          <h3>Aperçu : {{ titles().length }} morceau{{ titles().length > 1 ? 'x' : '' }}</h3>
+          @if (titles().length < (parsed()?.titles?.length ?? 0) && !done()) {
+            <button type="button" class="btn-ghost small" (click)="restoreTitles()" [disabled]="uploading()">
+              <app-icon name="refresh" />Remettre tous les titres
+            </button>
+          }
+        </div>
+
+        <p class="shared-file" [class.missing]="!audio()">
+          <app-icon name="music" />
+          <!-- One element for the sentence: in a flex box each text piece would wrap on its own. -->
+          <span>
+            @if (audio(); as file) {
+              Le fichier <b>« {{ file.name }} »</b> sera utilisé pour chacun de ces titres.
+            } @else {
+              Choisissez le fichier audio qui sera utilisé pour chacun de ces titres.
+            }
+          </span>
+        </p>
+
+        <ol class="titles" aria-label="Titres qui seront créés">
+          @for (title of titles(); track title; let i = $index) {
+            <li>
+              <span class="title-number">{{ i + 1 }}</span>
+              <b class="title-text" [title]="title">{{ title }}</b>
+              <span class="title-file" [title]="audio()?.name ?? ''">
+                <app-icon name="music" />{{ audio()?.name ?? '—' }}
+              </span>
+              @if (!done()) {
+                <button
+                  type="button"
+                  class="btn-icon btn-ghost tiny"
+                  (click)="removeTitle(title)"
+                  [disabled]="uploading()"
+                  [attr.aria-label]="'Ne pas importer « ' + title + ' »'"
+                  title="Ne pas importer ce titre"
+                >
+                  <app-icon name="x" />
+                </button>
+              } @else {
+                <span class="badge done"><app-icon name="check" />Importé</span>
+              }
+            </li>
+          } @empty {
+            <li class="empty">Aucun titre sélectionné : remettez au moins un titre.</li>
+          }
+        </ol>
+
+        <!-- 4. Recap, then import -->
+        @let current = state();
+        <div class="recap" aria-live="polite">
+          <div class="recap-text">
+            @switch (current.status) {
+              @case ('uploading') {
+                <label class="progress">
+                  <span>
+                    @if (current.progress === null || current.progress >= 100) {
+                      Création des {{ titles().length }} morceaux…
+                    } @else {
+                      Envoi du fichier : {{ current.progress }} %
+                    }
+                  </span>
+                  <progress max="100" [attr.value]="current.progress"></progress>
+                </label>
+              }
+              @case ('success') {
+                <p class="success-line">
+                  <app-icon name="check" />{{ current.tracks.length }} morceau{{ current.tracks.length > 1 ? 'x' : '' }}
+                  ajouté{{ current.tracks.length > 1 ? 's' : '' }} à votre bibliothèque, avec le même fichier audio.
+                </p>
+              }
+              @case ('error') {
+                <p class="error" role="alert">
+                  <app-icon name="alert" />{{ current.message }} Aucun morceau n’a été créé : vous pouvez réessayer.
+                </p>
+              }
+              @default {
+                <p class="recap-line">
+                  <b>{{ titles().length }}</b> morceau{{ titles().length > 1 ? 'x' : '' }} {{ titles().length > 1 ? 'seront créés' : 'sera créé' }}
+                  @if (audio()) {
+                    avec un seul fichier audio partagé.
+                  } @else {
+                    dès que vous aurez choisi le fichier audio.
+                  }
+                </p>
+              }
+            }
+          </div>
+          <div class="recap-actions">
+            <button type="button" class="btn-ghost" (click)="reset()" [disabled]="uploading()">
+              {{ done() ? 'Nouvel import' : 'Recommencer' }}
+            </button>
+            @if (!done()) {
+              <button type="button" (click)="startImport()" [disabled]="!canImport()">
+                @if (uploading()) {
+                  <span class="spinner" aria-hidden="true"></span>Import en cours…
+                } @else if (current.status === 'error') {
+                  <app-icon name="refresh" />Réessayer : {{ titles().length }} morceau{{ titles().length > 1 ? 'x' : '' }}
+                } @else {
+                  <app-icon name="upload" />Importer {{ titles().length }} morceau{{ titles().length > 1 ? 'x' : '' }}
+                }
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+  </div>
+</div>

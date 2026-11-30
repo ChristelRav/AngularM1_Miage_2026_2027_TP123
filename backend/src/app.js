@@ -351,6 +351,54 @@ async function publicPlaylists(playlists, viewerId, { withTracks = false } = {})
 }
 
 /**
+ * Champs facultatifs communs aux deux imports (individuel et par liste) :
+ * accesId (ObjectId d'un accès existant) et categoryIds (catégories actives).
+ * Retourne { accesId, categoryIds } ou { error } (message pour une réponse 400).
+ */
+async function validateTrackOptions(body) {
+  let accesId;
+  if (body.accesId !== undefined) {
+    if (typeof body.accesId !== "string" || !mongoose.isValidObjectId(body.accesId)) {
+      return { error: "Identifiant d'accès invalide" };
+    }
+    accesId = body.accesId;
+    if (!(await Acces.exists({ _id: accesId }))) return { error: "Accès inconnu" };
+  }
+  // categoryIds est facultatif : champ multipart répété, un par catégorie.
+  const { categoryIds, error } = await validateCategoryIds(body.categoryIds);
+  if (error) return { error };
+  return { accesId, categoryIds };
+}
+
+/** Import par liste : 100 titres au plus, 200 caractères au plus chacun. */
+const MAX_BATCH_TITLES = 100;
+const MAX_TITLE_LENGTH = 200;
+
+/**
+ * Lit le champ multipart `titles` (répété, un par titre). Les titres sont
+ * nettoyés (espaces) ; les vides et les doublons (sans tenir compte de la
+ * casse) sont retirés. Retourne { titles } ou { error }.
+ */
+function parseBatchTitles(raw) {
+  const values = raw === undefined ? [] : Array.isArray(raw) ? raw : [raw];
+  if (!values.every((value) => typeof value === "string")) return { error: "Liste de titres invalide" };
+  const seen = new Set();
+  const titles = [];
+  for (const value of values) {
+    const title = value.replace(/\s+/g, " ").trim();
+    if (!title || seen.has(title.toLowerCase())) continue;
+    if (title.length > MAX_TITLE_LENGTH) {
+      return { error: `Un titre ne doit pas dépasser ${MAX_TITLE_LENGTH} caractères` };
+    }
+    seen.add(title.toLowerCase());
+    titles.push(title);
+  }
+  if (!titles.length) return { error: "Au moins un titre est requis" };
+  if (titles.length > MAX_BATCH_TITLES) return { error: `${MAX_BATCH_TITLES} titres au maximum par import` };
+  return { titles };
+}
+
+/**
  * Crée un jeton JWT contenant uniquement l'identité nécessaire à l'API.
  * Le mot de passe n'est jamais placé dans le token. `sub` signifie subject
  * et contient l'identifiant MongoDB de l'utilisateur.
@@ -911,31 +959,12 @@ export function createApp() {
           return res.status(400).json({ message: "Fichier audio requis" });
         }
 
-        let accesId;
-        if (req.body.accesId !== undefined) {
-          if (
-            typeof req.body.accesId !== "string" ||
-            !mongoose.isValidObjectId(req.body.accesId)
-          ) {
-            await removeUploadedFiles(req.files, "tracks");
-            return res.status(400).json({ message: "Identifiant d'accès invalide" });
-          }
-
-          accesId = req.body.accesId;
-          if (!(await Acces.exists({ _id: accesId }))) {
-            await removeUploadedFiles(req.files, "tracks");
-            return res.status(400).json({ message: "Accès inconnu" });
-          }
-        }
-
-        // categoryIds est facultatif : champ multipart répété, un par catégorie.
-        const { categoryIds, error: categoryError } = await validateCategoryIds(
-          req.body.categoryIds,
-        );
-        if (categoryError) {
+        // Accès et catégories facultatifs, mêmes règles que l'import par liste.
+        const { accesId, categoryIds, error: optionsError } = await validateTrackOptions(req.body);
+        if (optionsError) {
           await removeUploadedFiles(req.files, "tracks");
-          console.warn(`[tracks] Upload refusé : ${categoryError}`);
-          return res.status(400).json({ message: categoryError });
+          console.warn(`[tracks] Upload refusé : ${optionsError}`);
+          return res.status(400).json({ message: optionsError });
         }
 
         const track = await Track.create({
@@ -968,6 +997,76 @@ export function createApp() {
 
         // Si MongoDB échoue après l'écriture sur disque, on tente de nettoyer
         // le fichier orphelin. L'erreur de nettoyage est elle aussi loguée.
+        await removeUploadedFiles(req.files, "tracks");
+        next(error);
+      }
+    },
+  );
+
+  /**
+   * Import par liste : un seul fichier audio (champ `audio`) et plusieurs
+   * titres (champ `titles`, répété). Le fichier est écrit une seule fois sur
+   * le disque par Multer, puis un document `tracks` est créé par titre : tous
+   * ont le même `storedName`, donc partagent le même fichier physique.
+   * Si une création échoue, toutes les pistes de l'import et le fichier sont
+   * supprimés : l'import se fait entièrement ou pas du tout.
+   */
+  app.post(
+    "/api/tracks/batch",
+    auth,
+    upload.fields([{ name: "audio", maxCount: 1 }]),
+    async (req, res, next) => {
+      const audioFile = req.files?.audio?.[0];
+      try {
+        if (!audioFile) {
+          console.warn(`[tracks] Import par liste sans fichier par ${req.auth.sub}`);
+          return res.status(400).json({ message: "Fichier audio requis" });
+        }
+        const { titles, error: titlesError } = parseBatchTitles(req.body.titles);
+        const { accesId, categoryIds, error: optionsError } = titlesError
+          ? {}
+          : await validateTrackOptions(req.body);
+        if (titlesError || optionsError) {
+          await removeUploadedFiles(req.files, "tracks");
+          console.warn(`[tracks] Import par liste refusé : ${titlesError || optionsError}`);
+          return res.status(400).json({ message: titlesError || optionsError });
+        }
+
+        const shared = {
+          ownerId: req.auth.sub,
+          ...(accesId && { accesId }),
+          originalName: audioFile.originalname,
+          storedName: audioFile.filename,
+          mimeType: audioFile.mimetype,
+          size: audioFile.size,
+          categoryIds,
+        };
+        // Track.create sur un tableau : chaque document passe par la validation
+        // du modèle (dont l'accès privé par défaut), comme un import individuel.
+        const tracks = await Track.create(titles.map((title) => ({ ...shared, title })));
+
+        const categoriesByTrack = await categoriesForTracks(tracks);
+        await Track.populate(tracks, { path: "accesId", select: "accesName" });
+        console.log(
+          `[tracks] Import par liste : ${tracks.length} piste(s) pour le fichier ${audioFile.filename}`,
+        );
+        res.status(201).json({
+          items: tracks.map((track) => ({
+            ...track.toPublic(),
+            categories: categoriesByTrack.get(track.id) ?? [],
+          })),
+        });
+      } catch (error) {
+        console.error("[tracks] Erreur pendant l'import par liste", error);
+        // Tout ou rien : les pistes déjà créées pour ce fichier sont retirées, puis le fichier.
+        if (audioFile) {
+          try {
+            const removed = await Track.deleteMany({ ownerId: req.auth.sub, storedName: audioFile.filename });
+            if (removed.deletedCount) console.warn(`[tracks] ${removed.deletedCount} piste(s) annulée(s)`);
+          } catch (cleanupError) {
+            console.error("[tracks] Impossible d'annuler les pistes créées", cleanupError);
+          }
+        }
         await removeUploadedFiles(req.files, "tracks");
         next(error);
       }
@@ -1033,7 +1132,10 @@ export function createApp() {
     }
   });
 
-  /** Supprime la métadonnée et le fichier physique correspondant. */
+  /**
+   * Supprime la métadonnée, puis le fichier physique s'il n'est plus utilisé
+   * par aucune autre piste (cas d'un fichier partagé par un import par liste).
+   */
   app.delete("/api/tracks/:id", auth, async (req, res, next) => {
     try {
       const track = await Track.findOneAndDelete({
@@ -1056,10 +1158,24 @@ export function createApp() {
       const failedFiles = [];
       for (const storedName of storedFiles) {
         const storedPath = path.join(UPLOADS, storedName);
+        // Un fichier importé par liste est partagé par plusieurs pistes : il
+        // n'est supprimé du disque que lorsque plus aucune piste ne l'utilise.
+        const stillUsed = await Track.exists({
+          $or: [{ storedName }, { coverStoredName: storedName }],
+        });
+        if (stillUsed) {
+          console.log(`[tracks] Fichier conservé, encore utilisé par d'autres pistes : ${storedPath}`);
+          continue;
+        }
         try {
           await fsPromises.unlink(storedPath);
           console.log(`[tracks] Fichier supprimé : ${storedPath}`);
         } catch (error) {
+          // Deux suppressions simultanées des dernières pistes : le fichier est déjà parti.
+          if (error?.code === "ENOENT") {
+            console.warn(`[tracks] Fichier déjà supprimé : ${storedPath}`);
+            continue;
+          }
           failedFiles.push(storedPath);
           console.error(`[tracks] Fichier non supprimé : ${storedPath}`, error);
         }

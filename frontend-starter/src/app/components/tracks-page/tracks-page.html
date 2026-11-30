@@ -5,8 +5,15 @@
     <p>Importez, retrouvez et écoutez vos morceaux de travail.</p>
   </div>
 
-  <div class="grid">
-    <article class="card" [attr.aria-busy]="uploading()">
+  <!-- Top: import by list (whole width). Below: the single import form on the left, my tracks on the right. -->
+  <div class="tracks-layout">
+    <!-- Import by list, on the whole width above the rest: a TXT list of titles + ONE audio file shared by every title. -->
+    <article class="card batch-card">
+      <app-batch-import (imported)="batchImported($event)" />
+    </article>
+
+    <!-- Single track import. -->
+    <article class="card single-card" [attr.aria-busy]="uploading()">
       <div class="card-header">
         <span class="card-icon"><app-icon name="upload" /></span>
         <h2>Importer</h2>
@@ -78,7 +85,7 @@
       }
     </article>
 
-    <article class="card">
+    <article class="card tracks-card">
       <div class="row">
         <div class="card-header">
           <span class="card-icon"><app-icon name="music" /></span>

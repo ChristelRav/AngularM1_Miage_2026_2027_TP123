@@ -26,7 +26,8 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | PATCH | `/tracks/:id/access` | `{accesId}` + JWT | `200 Track` |
 | GET | `/tracks/:id/audio` | JWT | flux audio |
 | GET | `/tracks/:id/cover` | JWT | image de couverture (404 si absente) |
-| DELETE | `/tracks/:id` | JWT | `204` (bonus) |
+| POST | `/tracks/batch` | multipart : `audio` (un seul fichier) et `titles` (répété, un par titre), `accesId` et `categoryIds` facultatifs + JWT | `201 {items: Track[]}` |
+| DELETE | `/tracks/:id` | JWT | `204` (bonus) ; le fichier n'est supprimé que s'il n'est plus utilisé |
 | GET | `/categories?type=GENRE` | JWT ; `type` facultatif (`GENRE`, `MOOD`, `THEME`) | `200 Category[]` actives, triées par type puis nom |
 | GET | `/tracks/:id/categories` | JWT | `200 Category[]` de la piste (`[]` si aucune) |
 | PUT | `/tracks/:id/categories` | `{categoryIds: string[]}` + JWT | `200 Category[]` après remplacement |
@@ -56,6 +57,17 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 `Acces` contient `_id` (ObjectId généré par MongoDB et exposé en chaîne) et `accesName` (obligatoire et unique). Les accès `privé`, `public` et `friendly` sont préparés au démarrage avec leurs ObjectId générés automatiquement. `Track.accesId` référence directement l'`_id` MongoDB d'un accès. Dans le multipart de création d'une piste, `accesId` est facultatif : s'il est absent, l'accès privé est attribué; s'il est fourni, il doit être un ObjectId valide d'un accès existant. Dans les réponses tracks, `accesId` est l'objet peuplé `{_id, accesName}` ou `null` pour les anciennes pistes sans relation (ou dont l'accès n'existe plus). La commande `npm run migrate:tracks-access` (depuis `backend`) attribue l'accès privé uniquement aux tracks historiques sans `accesId`; elle ne modifie pas les autres associations.
 
 La route `PATCH /tracks/:id/access` vérifie l'ObjectId de la piste et de l'accès, puis confirme que l'accès existe. Elle ne modifie que `Track.accesId` et n'autorise que le propriétaire de la piste. Le corps est `{ "accesId": "<ObjectId>" }`; la réponse `200` contient le `Track` avec son accès peuplé. Erreurs : `400` identifiant invalide ou accès inconnu, `401` authentification requise, `404` piste inconnue ou appartenant à un autre utilisateur.
+
+### Import par liste (un fichier audio pour plusieurs titres)
+
+`POST /tracks/batch` crée **un document `tracks` par titre**, et tous **partagent le même fichier audio**. Le fichier est écrit une seule fois dans `backend/data/uploads/` et tous les documents ont le même `storedName`. Champs multipart :
+- `audio` : un seul fichier, mêmes formats et même taille maximale que `POST /tracks` ;
+- `titles` : répété, un champ par titre. Les espaces sont nettoyés et les titres vides ou en double (sans tenir compte de la casse) sont ignorés. Il faut entre 1 et 100 titres, de 200 caractères au plus chacun ;
+- `accesId` et `categoryIds` : facultatifs, mêmes règles que `POST /tracks`, appliqués à toutes les pistes. L'accès privé est attribué par défaut.
+
+La réponse `201` contient `{ "items": [Track, ...] }`, dans l'ordre des titres. L'import se fait **entièrement ou pas du tout** : en cas d'erreur, aucune piste n'est conservée et le fichier reçu est supprimé. Erreurs : `400` fichier absent, format refusé, fichier trop gros, aucun titre, titre trop long, plus de 100 titres, accès ou catégorie invalide ; `401`.
+
+**Suppression d'un fichier partagé.** `DELETE /tracks/:id` supprime toujours le document. Le fichier audio (ou la couverture) n'est supprimé du disque que si **plus aucune piste** ne l'utilise. Les autres pistes qui partagent le fichier continuent donc à se lire. Un index `{storedName: 1}` sur `tracks` rend cette vérification rapide.
 
 ### Catégories musicales
 

@@ -184,3 +184,37 @@
 .access-menu-status { margin: 0; padding: 0.65rem; color: var(--muted); font-size: 0.82rem; }
 .track-card.deleting { opacity: 0.55; }
 .spinner.dark { border-color: var(--border); border-top-color: var(--danger-fg); }
+
+/* ---------- Batch import (TXT + audio files) ---------- */
+/* ---------- Page layout ---------- */
+/*
+ * Top: the import by list on the whole width (its form is laid out horizontally).
+ * Below: the single import form on the left (2/5), my tracks on the right (3/5).
+ * Own grid instead of the global `.grid`: `minmax(0, …)` columns can shrink below the width of
+ * their content, so a card can never spill over its neighbour.
+ */
+.tracks-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-areas:
+    'batch batch'
+    'single tracks';
+  gap: 1.25rem;
+  align-items: start;
+}
+.batch-card { grid-area: batch; min-width: 0; }
+.tracks-card { grid-area: tracks; min-width: 0; }
+.single-card { grid-area: single; min-width: 0; }
+/* File inputs have a large intrinsic width: they follow their card instead of widening it. */
+.single-card input[type='file'] { width: 100%; min-width: 0; }
+
+/* Medium screens and phones: the three blocks one under the other. */
+@media (max-width: 1100px) {
+  .tracks-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'batch' 'single' 'tracks';
+  }
+}
+
+/* Second import mode: a gold accent on top sets it apart from the single import card. */
+.batch-card { border-top: 3px solid var(--accent); }

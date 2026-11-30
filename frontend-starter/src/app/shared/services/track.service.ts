@@ -41,6 +41,19 @@ export class TrackService {
       .pipe(catchError((error: unknown) => throwError(() => new Error(uploadErrorMessage(error)))));
   }
 
+  /**
+   * Import by list: one audio file shared by several titles. The server stores the file once and
+   * creates one track per title (`POST /api/tracks/batch`). Emits every HTTP event, like `upload`.
+   */
+  uploadBatch(file: File, titles: string[]) {
+    const body = new FormData();
+    body.append('audio', file);
+    for (const title of titles) body.append('titles', title);
+    return this.http
+      .post<{ items: Track[] }>('/api/tracks/batch', body, { reportUploadProgress: true, observe: 'events' })
+      .pipe(catchError((error: unknown) => throwError(() => new Error(uploadErrorMessage(error)))));
+  }
+
   audio(id: string) {
     return this.http.get(`/api/tracks/${id}/audio`, {
       responseType: 'blob',

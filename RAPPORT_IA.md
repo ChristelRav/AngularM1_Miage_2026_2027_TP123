@@ -1117,4 +1117,194 @@ Dans musique des mes mes amis tu vas faire comme celle de tout a l'heure ce sont
 | `frontend-starter/src/app/components/discover-page/discover-page.html` | Bloc « En lecture » (« musique de *auteur* ») avec `app-track-player` ; onglets ; description de l'onglet ; liste des musiques (pochette, titre, « par *auteur* » cliquable, format, accès, taille, date, bouton « Enregistrer dans une playlist », bouton ▶ avec `aria-label` « Lire *titre* de *auteur* ») ; message adapté si la liste est vide ; message d'erreur avec « Réessayer » ; `mat-paginator`. |
 | `frontend-starter/src/app/components/discover-page/discover-page.css` | Styles des onglets (conservés), du bloc « En lecture », de la liste (ligne en cours surlignée, auteur, badges, spinner), de l'état vide et de la version mobile. Suppression des styles de la page d'attente. |
 | `frontend-starter/src/app/shared/components/sidebar/sidebar.ts` | Le lien « Découvrir » n'affiche plus la mention « Bientôt ». |
-| `frontend-starter/src/app/shared/components/sidebar/sidebar.spec.ts` | Test mis à jour : seule la page « Albums » reste marquée « Bientôt ».
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.spec.ts` | Test mis à jour : seule la page « Albums » reste marquée « Bientôt ». |
+
+# Import d'une liste de musiques (fichier TXT + fichiers audio)
+
+## Prompt
+
+> Dans Backing Tracks, je veux un deuxième formulaire d'import, séparé du formulaire actuel (qui ne doit pas changer). On donne un fichier `.txt` avec un titre par ligne, puis plusieurs fichiers audio (mp3, wav, ogg, m4a). Il faut afficher les titres lus, associer chaque titre à son fichier, montrer un aperçu et pouvoir corriger avant de valider. Cas à gérer : autant de titres que de fichiers, titres sans fichier, fichiers sans titre, noms de fichiers différents des titres. On ne doit pas se fier à l'ordre de sélection des fichiers. Côté serveur, réutiliser l'upload existant : fichiers dans `backend/data/uploads/`, métadonnées dans `tracks`, mêmes règles d'authentification et de propriété, erreurs bien gérées.
+
+## Choix retenus
+
+- **Pas de nouvelle route backend.** Chaque couple « titre + fichier » validé est envoyé avec l'upload existant (`TrackService.upload()` → `POST /api/tracks`), un morceau après l'autre. Stockage sur le disque, document `tracks`, propriétaire (JWT), accès « privé » par défaut et suppression du fichier en cas d'erreur restent exactement ceux du formulaire individuel. `API_CONTRACT.md` n'a donc pas changé.
+- **Association par les noms, jamais par l'ordre.** Les noms sont comparés après normalisation : sans extension, numéro de piste, accents, majuscules ni séparateurs (`03 - Hôtel_California.MP3` devient `hotel california`). Les meilleurs couples sont gardés en premier, et chaque fichier ne sert qu'une fois. Un titre ou un fichier sans correspondance reste libre et il est signalé.
+- **Vérification avant l'import** : un badge par ligne (« Nom identique », « À vérifier » pour des noms seulement proches, « Choix manuel », « Sans audio »), une liste déroulante pour corriger, et un récapitulatif (morceaux importés, titres sans audio, fichiers ignorés) avant le bouton « Importer N morceaux ».
+- **Erreurs** : les fichiers que le serveur refuserait (format, plus de 25 Mo, fichier vide) sont écartés dès la sélection. Un échec n'arrête pas les autres morceaux. Les morceaux importés sont verrouillés, et « Réessayer » ne renvoie que ceux en échec.
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.utils.ts` | Fonctions sans Angular : `parseTitles()` (un titre par ligne ; lignes vides et `#` ignorées, numérotation retirée, doublons écartés, 100 titres au maximum), `normalizeName()`, `similarity()` (1 si les noms sont identiques, 0,9 si l'un contient l'autre, sinon ressemblance lettre à lettre), `autoMatch()` (meilleurs couples au-dessus de 0,6, chaque fichier une seule fois), `audioFileProblem()` et `textFileProblem()` (mêmes règles que Multer côté serveur). |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.ts` | Composant `app-batch-import` : lecture du TXT, ajout de fichiers audio en une ou plusieurs fois (sans doublon), association automatique qui garde les choix manuels, `assign()` (un fichier va avec un seul titre : le choisir ailleurs le déplace), `startImport()` (envois l'un après l'autre avec l'upload existant, progression par ligne), `stop()` (arrêt après le morceau en cours), `reset()`. Sortie `imported` avec le nombre de morceaux ajoutés. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.html` et `.css` | Étapes 1 (TXT) et 2 (audios) ; tableau des associations (titre, liste déroulante, badge d'état, message d'erreur) ; fichiers non associés et fichiers refusés (avec un bouton pour les retirer) ; récapitulatif et boutons « Importer N morceaux », « Arrêter après ce morceau », « Recommencer » / « Nouvel import ». Sur mobile, chaque ligne devient une petite carte. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.utils.spec.ts` | 10 tests : lecture du TXT (BOM, lignes vides, commentaires, numérotation, doublons, titres commençant par un chiffre), normalisation, ressemblance, association quand l'ordre de sélection diffère, titres et fichiers sans correspondance, meilleur couple, contrôle des formats et des tailles. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.spec.ts` | 5 tests : titres lus et associations proposées avec un fichier sans rapport et un fichier refusé ; correction manuelle ; import de 3 morceaux un par un avec les titres du TXT ; échec d'un morceau sans bloquer les autres, puis nouvel essai de celui-là seul ; refus d'un fichier qui n'est pas un `.txt`. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Nouvelle carte « Importer une liste (TXT + audios) » sous la grille existante. Le formulaire individuel n'a pas changé. |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.ts` | Import de `BatchImportComponent` ; `batchImported()` affiche un message et recharge la première page de la liste, où se trouvent les nouveaux morceaux. |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Marge de la nouvelle carte. |
+
+## Vérifications
+
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 67 réussis (dont les 15 nouveaux) ; `npm run build` → réussi, sans avertissement.
+- `backend` : `npm test` → 27 réussis, 9 ignorés (tests MongoDB), 0 échec. Le backend n'a pas été modifié.
+- Dans Chrome, avec le compte démo, un vrai fichier `titres.txt` (4 titres) et 4 vrais fichiers WAV choisis dans le désordre, avec des noms différents des titres :
+  - 3 associations proposées automatiquement (« Bohemian Rhapsody.wav », « 02-hotel_california.wav », « imagine (demo).wav » marqué « À vérifier ») ;
+  - « Nothing Else Matters » sans audio, et « enregistrement-001.wav » signalé comme non associé ;
+  - correction manuelle de la 4ᵉ ligne, puis import : 4 morceaux ajoutés et visibles dans la liste ;
+  - dans MongoDB, 4 documents `tracks` avec le titre du TXT, le nom d'origine du fichier, `audio/wav`, le compte démo comme propriétaire, et un `storedName` présent dans `backend/data/uploads/` ;
+  - affichage mobile (390 px) sans débordement.
+- Les 4 morceaux de test ont ensuite été supprimés : le compte démo a retrouvé ses 5 pistes, et aucun fichier n'est resté dans `backend/data/uploads/`.
+
+# Import par liste : un seul fichier audio pour tous les titres (correction)
+
+## Prompt
+
+> Il y a eu un malentendu sur l'import par liste. Je veux un fichier `.txt` avec plusieurs titres et **un seul** fichier audio, utilisé pour **tous** les titres. Chaque titre crée sa propre piste dans `tracks`, mais toutes doivent pointer vers le même fichier physique, sans le copier. L'interface doit montrer les titres lus, indiquer que le même fichier sera utilisé pour chacun, donner le nombre de morceaux créés et proposer « Importer N morceaux ». À la suppression d'une piste, le fichier ne doit être effacé que si plus aucune piste ne l'utilise. Ne pas toucher au formulaire individuel, respecter les modèles et l'authentification. Tests : 5 titres et 1 audio, 5 documents distincts, un fichier partagé, lecture de chaque morceau, suppression sans perte du fichier, erreurs et réimportation. Pas de commit.
+
+## Choix retenus
+
+- **Une nouvelle route `POST /api/tracks/batch`**, car l'upload individuel ne peut écrire qu'un fichier par piste. Elle réutilise la même configuration Multer (dossier, nom aléatoire, formats, 25 Mo), la même authentification et le même modèle `Track`. Le fichier est écrit **une seule fois**, puis un document est créé par titre, tous avec le même `storedName`.
+- **Le modèle `Track` ne change pas de structure** : `storedName` n'était pas unique, plusieurs documents pouvaient donc déjà référencer le même fichier. J'ajoute seulement un index `{storedName: 1}` pour la vérification faite à la suppression.
+- **Tout ou rien** : si une création échoue, les pistes déjà créées pour ce fichier sont supprimées, puis le fichier. On peut alors simplement réessayer.
+- **Suppression** : `DELETE /api/tracks/:id` supprime toujours le document, mais le fichier n'est effacé du disque que si plus aucune piste ne l'utilise (`Track.exists({ storedName })`). Pour un import individuel, rien ne change : la piste est seule à utiliser son fichier, qui est donc supprimé comme avant.
+- **Pas de code dupliqué** : la validation de `accesId` et `categoryIds` passe dans une fonction commune `validateTrackOptions()`, utilisée par les deux routes, avec les mêmes messages qu'avant.
+- **Interface** : l'association titre par titre de la version précédente disparaît. Chaque ligne de l'aperçu montre le titre et le nom du fichier partagé. On peut écarter un titre avant l'import (puis tous les remettre). Après l'import, le bouton disparaît, ce qui évite d'importer deux fois la même liste par erreur.
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `backend/test/batch-import.test.js` | `401` sans JWT ; index `storedName` non unique. Test d'intégration avec MongoDB : erreurs (aucun fichier, aucun titre, titre trop long, accès invalide, mauvais format) sans aucun document ni fichier laissé ; 5 titres et 1 fichier (avec un doublon retiré) donnent 5 documents distincts, 1 seul `storedName` et 1 seul fichier sur le disque ; lecture des 5 morceaux ; suppression de 4 morceaux avec le fichier conservé, puis du dernier avec le fichier supprimé ; réimportation (nouveau fichier) ; l'import individuel supprime toujours son fichier comme avant. |
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `backend/src/app.js` | Fonctions `validateTrackOptions()` (accès et catégories, commune aux deux imports) et `parseBatchTitles()` (titres nettoyés, sans vide ni doublon, 1 à 100 titres de 200 caractères au plus). Nouvelle route `POST /api/tracks/batch` (un fichier, N documents, tout ou rien). `POST /api/tracks` utilise `validateTrackOptions()`, sans changement de comportement. `DELETE /api/tracks/:id` ne supprime le fichier que s'il n'est plus utilisé, et accepte un fichier déjà supprimé (`ENOENT`) lors de deux suppressions simultanées. |
+| `backend/src/models/Track.js` | Index `{ storedName: 1 }`. |
+| `API_CONTRACT.md` | Ligne `POST /tracks/batch`, précision sur `DELETE /tracks/:id` et section « Import par liste (un fichier audio pour plusieurs titres) ». |
+| `frontend-starter/src/app/shared/services/track.service.ts` | Nouvelle méthode `uploadBatch(file, titles)` : un seul `FormData` (`audio` + un champ `titles` par titre), avec la progression, comme `upload()`. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.ts`, `.html`, `.css` | Réécrits : un TXT, **un seul** fichier audio, aperçu des titres avec le nom du fichier partagé, possibilité d'écarter un titre, récapitulatif « N morceaux seront créés avec un seul fichier audio partagé », bouton « Importer N morceaux », barre de progression, message d'erreur avec « Réessayer », puis « Nouvel import ». |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.utils.ts` | Les fonctions d'association (ressemblance des noms) sont retirées. Il reste la lecture du TXT et le contrôle des fichiers. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.spec.ts` et `batch-import.utils.spec.ts` | Tests réécrits pour le nouveau principe (5 + 6 tests). |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Commentaire de la carte mis à jour. Le formulaire individuel n'a pas changé. |
+
+## Vérifications
+
+- `backend` : `npm test` → 29 réussis, 10 ignorés (tests MongoDB), 0 échec. Avec la base : les 3 tests de l'import par liste réussissent. Deux tests échouaient déjà **avant ces modifications** (vérifié en les relançant sans les changements) : celui des accès (`api.test.js`) et celui des musiques d'autres utilisateurs dans une playlist (`playlist-other-tracks.test.js`).
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 63 réussis ; `npm run build` → réussi, sans avertissement.
+- Dans Chrome, avec le compte démo, un `titres.txt` de 5 titres et un vrai fichier `backing_tracks.wav` :
+  - aperçu des 5 titres, chacun avec « backing_tracks.wav », et « 5 morceaux seront créés avec un seul fichier audio partagé » ;
+  - import : 5 documents distincts dans `tracks`, **un seul** `storedName`, **un seul** nouveau fichier dans `backend/data/uploads/` ;
+  - lecture de chacun des 5 morceaux dans le lecteur (bloc « En lecture ») : le son joue (2 s) ;
+  - suppression de « Hotel California » par l'interface : le fichier reste, et les 4 autres morceaux se lisent ; suppression des 4 autres une par une : le fichier reste jusqu'à la dernière, puis il est effacé.
+- Toutes les données de test ont été supprimées ; les pistes déjà présentes dans le compte démo n'ont pas été modifiées.
+
+# Section « Importer une liste » repliable
+
+## Prompt
+
+> Dans Backing Tracks, je veux mieux organiser les imports. La section « Importer une liste (TXT + un audio) » doit se trouver juste sous la carte d'import individuel, être ouverte par défaut, et avoir à côté de son titre une icône (chevron) pour masquer ou afficher son contenu. Le titre reste visible quand elle est repliée. Garder la carte d'import individuel, rester cohérent avec le design de Guitar-Cloud, bien séparer les deux modes d'import, avec une transition fluide et une icône qui change d'orientation selon l'état. Uniquement l'interface : pas de changement dans la logique des imports.
+
+## Choix retenus
+
+- **Placement** : la carte de l'import par liste quitte le bas de la page (pleine largeur) pour la colonne de gauche, sous la carte « Importer ». Les deux modes d'import sont ainsi regroupés, chacun dans sa carte. Une bordure dorée en haut de la seconde carte les distingue.
+- **Colonne étroite** : la mise en page du composant suit désormais la largeur de sa carte (`container-type: inline-size` et `@container`) au lieu de celle de l'écran. Les étapes s'empilent proprement dans la colonne de gauche comme sur un téléphone.
+- **Repli** : un bouton chevron dans l'en-tête, avec `aria-expanded`. Le chevron pointe vers le bas quand la section est ouverte et vers la droite quand elle est repliée, avec une rotation animée.
+  - L'ouverture et la fermeture animent la hauteur (`grid-template-rows` de `1fr` à `0fr`) et l'opacité. Pas d'animation si l'utilisateur a demandé moins de mouvements (`prefers-reduced-motion`).
+  - Le contenu replié reste dans la page : les fichiers choisis et l'aperçu sont conservés. Il est rendu `inert`, donc ignoré au clavier et par les lecteurs d'écran.
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Nouvelle colonne `import-column` qui contient la carte « Importer » (inchangée) puis la carte de l'import par liste, déplacée depuis le bas de la page. |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Styles de `import-column` (espacement entre les deux cartes, sans marge en double sur mobile) et bordure dorée de la carte d'import par liste. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.ts` | Signal `expanded` (ouvert par défaut) et méthode `toggle()`. La logique d'import n'a pas changé. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.html` | Bouton chevron dans l'en-tête ; contenu enveloppé dans une zone repliable (`role="region"`, `inert` quand elle est repliée) ; la phrase sur le fichier partagé est regroupée dans un seul élément pour bien passer à la ligne dans une colonne étroite. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.css` | Rotation du chevron, transition de hauteur et d'opacité, prise en compte de `prefers-reduced-motion`, `overflow: clip` avec une marge pour ne pas couper les contours de focus, requête de conteneur à la place de la requête d'écran. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.spec.ts` | Nouveau test : ouvert par défaut, repli et dépli au clic sur le chevron (`aria-expanded`, `inert`, titre toujours visible), et sélection conservée. |
+
+## Vérifications
+
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi, sans avertissement.
+- Dans Chrome (1400 px et 390 px), sans lancer d'import :
+  - la section est ouverte à l'arrivée sur la page, placée 20 px sous la carte « Importer », dans la même colonne ;
+  - repliée, la carte ne mesure plus que 98 px (titre et chevron visibles) ; 150 ms après le clic, elle mesure 302 px, donc la transition est bien animée ;
+  - rouverte, elle affiche toujours les 5 titres et le bouton « Importer 5 morceaux » ;
+  - aucun débordement horizontal.
+
+# Disposition de Backing Tracks : « Mes pistes » à gauche, les imports à droite
+
+## Prompt
+
+> Dans Backing Tracks, le bloc « Mes pistes » passe par-dessus les deux formulaires d'import. Je veux trois blocs sans aucun chevauchement : « Mes pistes » à gauche, et à droite les deux formulaires l'un au-dessus de l'autre (« Importer », puis « Importer une liste (TXT + un audio) »). Les blocs doivent s'empiler proprement sur les petits écrans. On garde le design et les fonctionnalités : seulement la mise en page.
+
+## Cause du chevauchement
+
+La page utilisait la grille globale `.grid` (`1fr 2fr`). La carte « Importer » ne descendait jamais sous 347 px, à cause de la largeur propre de ses champs fichier. Une colonne `1fr` ne rétrécit pas sous la taille de son contenu : dès que l'écran se réduisait, la carte débordait sur l'espace entre les colonnes, puis sur « Mes pistes ». J'ai mesuré dans Chrome 30 px de chevauchement à 1200 px et 122 px à 760 px.
+
+## Choix retenus
+
+- **Une grille propre à la page** (`.tracks-layout`), avec des zones nommées : « Mes pistes » à gauche (2/3), les deux formulaires empilés à droite (1/3). Les colonnes en `minmax(0, …)` peuvent rétrécir sans que leur contenu ne déborde. La grille globale `.grid`, utilisée par d'autres pages, n'est pas modifiée.
+- Les champs fichier de la colonne d'import suivent la largeur de leur carte (`width: 100%; min-width: 0`).
+- **Responsive** : au-dessous de 1100 px, « Mes pistes » prend toute la largeur et les deux formulaires se placent côte à côte en dessous ; au-dessous de 720 px, tout s'empile.
+- « Mes pistes » est maintenant **en premier dans le HTML** : l'ordre de lecture au clavier et pour les lecteurs d'écran correspond à l'ordre visuel.
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Le conteneur `grid` devient `tracks-layout`. La carte « Mes pistes » (classe `tracks-card`) passe avant la colonne des deux formulaires. Le contenu des trois cartes n'a pas changé. |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Grille `tracks-layout` (zones `tracks` et `imports`, colonnes `minmax(0, 2fr) minmax(0, 1fr)`), colonne `import-column`, champs fichier à 100 %, deux paliers responsive (1100 px et 720 px). |
+
+## Vérifications
+
+- Mesure de la position des trois blocs dans Chrome à 1600, 1400, 1200, 1024, 900, 760 et 390 px : **aucun chevauchement**, aucun contenu qui dépasse de sa carte, aucun défilement horizontal, et 20 px entre les blocs partout.
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis (les tests des deux formulaires et de la liste sont inchangés) ; `npm run build` → réussi, sans avertissement.
+
+# Disposition de Backing Tracks : l'import par liste en haut, à l'horizontale (correction)
+
+## Prompt
+
+> En fait, ce que je demandais depuis le début : « Importer une liste (TXT + un audio) » doit être au-dessus de « Mes pistes » et de « Importer », en horizontal.
+
+## Choix retenus
+
+- La grille `tracks-layout` a deux rangées :
+  - en haut, la carte « Importer une liste » sur toute la largeur ;
+  - en dessous, « Mes pistes » à gauche (2/3) et « Importer » à droite (1/3).
+
+  Les colonnes restent en `minmax(0, …)` : aucun bloc ne peut en chevaucher un autre.
+- **Formulaire horizontal** : dans une carte large, les étapes 1 (TXT) et 2 (audio) sont côte à côte, le récapitulatif et ses boutons sont sur une ligne, et l'aperçu des titres passe sur deux colonnes (nouvelle requête de conteneur à partir de 900 px). La section reste repliable avec son chevron.
+- Au-dessous de 1100 px, les trois blocs s'empilent dans le même ordre : liste, Mes pistes, Importer.
+- L'ordre du HTML suit l'ordre visuel. La colonne intermédiaire `import-column` est supprimée.
+
+## Fichiers modifiés
+
+| Fichier modifié | Modifications faites |
+|---|---|
+| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Ordre des blocs : carte « Importer une liste », puis « Mes pistes », puis carte « Importer » (classe `single-card`). Le contenu des cartes n'a pas changé. |
+| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Zones de grille `'batch batch' / 'tracks single'`, empilement au-dessous de 1100 px, champs fichier de la carte « Importer » à 100 %. |
+| `frontend-starter/src/app/shared/components/batch-import/batch-import.css` | Aperçu des titres sur deux colonnes quand la carte fait au moins 900 px de large. |
+
+## Vérifications
+
+- Dans Chrome, à 1600, 1400, 1200, 1024, 900, 760 et 390 px : aucun chevauchement, aucun débordement, pas de défilement horizontal. À 1400 px, avec un TXT de 5 titres et un fichier audio choisis, les étapes 1 et 2 sont côte à côte et l'aperçu est sur deux colonnes, toujours sans chevauchement.
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi, sans avertissement.
+
+## Ajustement demandé ensuite
+
+> Échanger la place de « Mes pistes » et de « Importer », et agrandir un peu le bloc « Importer ».
+
+- Sous l'import par liste, « Importer » passe à gauche et « Mes pistes » à droite. Les colonnes passent de `2fr 1fr` à `minmax(0, 2fr) minmax(0, 3fr)` : « Importer » occupe 2/5 de la largeur au lieu d'un tiers (393 px au lieu de 327 px à 1400 px de large). Sur un petit écran, l'ordre est : liste, Importer, Mes pistes.
+- Dans le HTML, la carte « Importer » passe avant « Mes pistes », pour que l'ordre de lecture suive l'ordre visuel.
+- Fichiers modifiés : `tracks-page.html` (ordre des deux cartes) et `tracks-page.css` (colonnes et zones de la grille).
+- Vérifications : dans Chrome, de 1600 à 390 px, aucun chevauchement ni débordement ; `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi.
