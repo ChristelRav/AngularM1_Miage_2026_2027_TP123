@@ -32,3 +32,7 @@ les playlists peut etre partager entre utilisateur
     * Superposition de musiques
     * Découpage audio
     * Enregistrement audio 
+
+
+# lien video
+https://drive.google.com/file/d/1NtTaSEGOdwo7jTFEK6UkK1DYCifuaJ8r/view?usp=sharing
