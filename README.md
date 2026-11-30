@@ -1,5 +1,5 @@
 # Participant
-Travail en binôme :
+
 RAMAROSANDRATANA Johary Ny Aina Nirina - 22612354
 RAVELOMANANA Herimalala Mihary Christelle - 22612708
 
@@ -38,3 +38,4 @@ les playlists peut etre partager entre utilisateur
 
 
 # lien video
+https://drive.google.com/file/d/1zTfqhJS1oef9_t1TqS35meXnvvrzE5mI/view?usp=sharing
