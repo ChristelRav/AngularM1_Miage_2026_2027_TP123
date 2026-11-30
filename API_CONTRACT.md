@@ -21,12 +21,14 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 | GET | `/users/:userId/tracks/:trackId/cover` | JWT | image de couverture d'une piste visible |
 | GET | `/acces` | JWT | `200 Acces[]`, triés par nom |
 | POST | `/acces` | `{accesName}` + JWT | `201 Acces` |
-| GET | `/tracks?page=1&limit=5` | JWT | `Page<Track>` |
+| GET | `/tracks?page=1&limit=5&source=CREATED&categoryIds=<id>` | JWT ; `source` facultatif (`CREATED` ou `IMPORTED`) ; `categoryIds` facultatif (répété ou séparé par des virgules) | `Page<Track>` |
+| GET | `/tracks/stats?categoryIds=<id>&categoryIds=<id>` | JWT ; `categoryIds` facultatif | `200 TrackStats` : statistiques du tableau de bord, filtrées ou non par catégories |
 | POST | `/tracks` | multipart : `audio`, `title`, `cover` et `accesId` (facultatifs) | `201 Track` |
 | PATCH | `/tracks/:id/access` | `{accesId}` + JWT | `200 Track` |
 | GET | `/tracks/:id/audio` | JWT | flux audio |
 | GET | `/tracks/:id/cover` | JWT | image de couverture (404 si absente) |
 | POST | `/tracks/batch` | multipart : `audio` (un seul fichier) et `titles` (répété, un par titre), `accesId` et `categoryIds` facultatifs + JWT | `201 {items: Track[]}` |
+| POST | `/tracks/created` | multipart : `audio` (WAV généré par le Music Lab, 100 Mo max) et `title`, `accesId` et `categoryIds` facultatifs + JWT | `201 Track` avec `sourceType: "CREATED"` |
 | DELETE | `/tracks/:id` | JWT | `204` (bonus) ; le fichier n'est supprimé que s'il n'est plus utilisé |
 | GET | `/categories?type=GENRE` | JWT ; `type` facultatif (`GENRE`, `MOOD`, `THEME`) | `200 Category[]` actives, triées par type puis nom |
 | GET | `/tracks/:id/categories` | JWT | `200 Category[]` de la piste (`[]` si aucune) |
@@ -58,6 +60,30 @@ Le contrat HTTP ne dépend pas du choix de persistance : le backend fourni utili
 
 La route `PATCH /tracks/:id/access` vérifie l'ObjectId de la piste et de l'accès, puis confirme que l'accès existe. Elle ne modifie que `Track.accesId` et n'autorise que le propriétaire de la piste. Le corps est `{ "accesId": "<ObjectId>" }`; la réponse `200` contient le `Track` avec son accès peuplé. Erreurs : `400` identifiant invalide ou accès inconnu, `401` authentification requise, `404` piste inconnue ou appartenant à un autre utilisateur.
 
+### Origine des pistes (`sourceType`)
+
+Chaque document `tracks` a un champ `sourceType` :
+- `IMPORTED` : piste importée depuis un fichier audio, par `POST /tracks` ou `POST /tracks/batch` ;
+- `CREATED` : piste créée par l'utilisateur dans Guitar Cloud, puis enregistrée.
+
+Les deux routes d'import enregistrent toujours `IMPORTED`. Seule `POST /tracks/created` (Music Lab) enregistre `CREATED`. Dans les deux cas, c'est le serveur qui fixe la valeur, et un champ `sourceType` envoyé par le client est ignoré.
+
+**`POST /tracks/created` (Music Lab).** Elle enregistre une musique créée par l'utilisateur, par superposition, découpage ou enregistrement au micro. Le fichier audio est généré dans le navigateur (WAV PCM 16 bits) et envoyé dans le champ `audio`.
+- Le fichier est stocké comme les imports (Multer, `backend/data/uploads/`, nom aléatoire). Un **nouveau** document est créé dans la collection `tracks` existante, avec `sourceType: "CREATED"`, l'utilisateur connecté comme propriétaire et l'accès privé par défaut. Les champs `title`, `originalName`, `storedName`, `mimeType` et `size` sont ceux de toute piste.
+- Les fichiers d'origine (pistes superposées ou découpées) ne sont jamais modifiés : c'est toujours un nouveau fichier.
+- Seul le WAV (`audio/wav`, `audio/x-wav`, `audio/wave`) est accepté, jusqu'à **100 Mo**. Un WAV pèse environ 10 Mo par minute, alors que la limite de 25 Mo des imports s'arrêterait vers 2 min 30.
+- Erreurs : `400` fichier absent, format autre que WAV, fichier trop gros, titre vide ou de plus de 200 caractères, accès ou catégorie invalide (le fichier reçu est alors supprimé) ; `401`.
+- Une création se lit, se partage et se supprime comme toute piste (`GET /tracks/:id/audio`, `PATCH /tracks/:id/access`, playlists, `DELETE /tracks/:id`). Les créations de l'utilisateur sont listées par `GET /tracks?source=CREATED`.
+
+L'égaliseur et la tonalité (`PUT /users/me/audio-settings`) modifient seulement l'écoute. Ils ne créent jamais de piste.
+
+L'origine est **indépendante de l'accès** (`accesId` : privé, public, friendly). Une piste créée peut être privée ou publique, comme une piste importée.
+
+Le modèle met `IMPORTED` par défaut. La commande `npm run migrate:tracks-source` (depuis `backend`, avec l'option `--dry-run` pour simuler) donne `IMPORTED` aux pistes enregistrées avant ce champ, sans modifier `updatedAt`. On peut la relancer sans effet. Un index `{ownerId, sourceType, createdAt}` accélère le filtre.
+
+- `Track.sourceType` est renvoyé par `GET /tracks` et par les routes d'import. Une ancienne piste sans le champ est renvoyée avec `IMPORTED`.
+- `GET /tracks?source=CREATED` ne renvoie que les pistes créées. `GET /tracks?source=IMPORTED` renvoie les autres, y compris les anciennes pistes sans le champ. La valeur n'est pas sensible à la casse ; toute autre valeur renvoie `400`. La pagination et `total` portent sur la liste filtrée.
+
 ### Import par liste (un fichier audio pour plusieurs titres)
 
 `POST /tracks/batch` crée **un document `tracks` par titre**, et tous **partagent le même fichier audio**. Le fichier est écrit une seule fois dans `backend/data/uploads/` et tous les documents ont le même `storedName`. Champs multipart :
@@ -82,6 +108,29 @@ La commande `npm run migrate:track-categories` (depuis `backend`, option `--dry-
 - `GET /tracks/:id/categories` : `400` identifiant invalide ; `401` ; `404` piste inconnue ou appartenant à un autre utilisateur.
 - `PUT /tracks/:id/categories` : corps `{ "categoryIds": ["<ObjectId>", ...] }`, qui remplace toutes les catégories de la piste (`[]` les retire toutes). Erreurs : `400` si `categoryIds` n'est pas un tableau, si un identifiant est invalide ou si une catégorie est inconnue/inactive ; `401` ; `404` piste inconnue ou appartenant à un autre utilisateur.
 - `GET /uploads/categories/<fichier>` : route publique (une balise `<img>` n'envoie pas le JWT), limitée à ce dossier. Les fichiers audio et couvertures restent accessibles uniquement par les routes authentifiées.
+
+### Statistiques du tableau de bord et filtre par catégories
+
+**Filtre `categoryIds`** (accepté par `GET /tracks` et `GET /tracks/stats`) : un ou plusieurs ObjectId de catégories, en paramètre répété (`?categoryIds=a&categoryIds=b`) ou séparés par des virgules (`?categoryIds=a,b`). Les doublons sont ignorés. Une piste est retenue si elle possède **au moins une** des catégories (union, `$in` sur `tracks.categoryIds`) et n'apparaît qu'une fois, même si elle en possède plusieurs. Sans le paramètre (ou vide), aucune restriction. Il se combine avec `source` ; la pagination et `total` portent sur la liste filtrée. Erreur `400` « Identifiant de catégorie invalide » si une valeur n'est pas un ObjectId de 24 caractères hexadécimaux. Un identifiant valide mais inconnu ne renvoie simplement aucune piste.
+
+**`GET /tracks/stats`** (JWT) calcule en une agrégation MongoDB, sur les seules pistes de l'utilisateur connecté :
+
+```json
+{
+  "categoryIds": ["<id>"],
+  "total": 4,
+  "imported": 2,
+  "created": 2,
+  "playlists": 1,
+  "byCategory": [{ "categoryId": "<id>", "name": "Rock", "type": "GENRE", "count": 3 }]
+}
+```
+
+- `categoryIds` : le filtre appliqué, normalisé (`[]` sans filtre).
+- `total` : nombre de pistes retenues, chacune comptée une seule fois ; `created` : celles dont `sourceType` vaut `CREATED` ; `imported` = `total - created` (les anciennes pistes sans `sourceType` sont des imports).
+- `playlists` : sans filtre, toutes les playlists de l'utilisateur (comme `GET /playlists`) ; avec filtre, ses playlists qui contiennent au moins une des pistes retenues.
+- `byCategory` : nombre de pistes retenues par catégorie **active**, trié par nombre décroissant puis par nom. Sans filtre, toutes les catégories utilisées ; avec filtre, seulement les catégories sélectionnées. Une piste à plusieurs catégories compte dans chacune : la somme peut donc dépasser `total`. Une même catégorie présente deux fois dans une piste n'est comptée qu'une fois.
+- Erreurs : `400` identifiant de catégorie invalide ; `401` sans JWT.
 
 ### Amitiés
 

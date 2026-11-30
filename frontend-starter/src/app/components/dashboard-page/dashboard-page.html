@@ -5,6 +5,28 @@
     <p>Un aperçu de votre bibliothèque de backing tracks.</p>
   </div>
 
+  <div class="filter-bar">
+    <div class="filter-head">
+      <span class="filter-title"><app-icon name="sliders" />Filtrer par catégories</span>
+      <p class="filter-summary" aria-live="polite">
+        @if (filtered()) {
+          @if (stats(); as current) {
+            <b>{{ current.total }}</b> musique{{ current.total > 1 ? 's' : '' }} dans
+            {{ selectedIds().length > 1 ? 'au moins une des ' + selectedIds().length + ' catégories' : 'cette catégorie' }}
+          }
+        } @else {
+          Vue globale de votre bibliothèque
+        }
+      </p>
+    </div>
+    <app-category-filter
+      [categories]="categories()"
+      [counts]="catalogCounts()"
+      [selectedIds]="selectedIds()"
+      (selectedIdsChange)="setFilter($event)"
+    />
+  </div>
+
   @if (error(); as message) {
     <p class="error" role="alert">
       <app-icon name="alert" />{{ message }}
@@ -12,91 +34,162 @@
     </p>
   }
 
-  <ul class="stats" aria-label="Statistiques">
-    @for (stat of stats(); track stat.label) {
-      <li>
-        <a class="stat card" [routerLink]="stat.link">
-          <span class="card-icon"><app-icon [name]="stat.icon" /></span>
-          <span class="stat-text">
-            <span class="stat-label">{{ stat.label }}</span>
-            @if (stat.loading) {
-              <span class="stat-value" aria-label="Chargement">…</span>
-            } @else if (stat.value === null) {
-              <span class="stat-soon">{{ stat.link === '/albums' ? 'Bientôt disponible' : '—' }}</span>
-            } @else {
-              <span class="stat-value">{{ stat.value }}</span>
-            }
-          </span>
-        </a>
-      </li>
-    }
-  </ul>
+  <div class="content" [class.refreshing]="refreshing()" [attr.aria-busy]="refreshing() || statsLoading() || loading()">
+    <ul class="stats" aria-label="Statistiques">
+      @for (stat of cards(); track stat.label) {
+        <li>
+          <a class="stat card" [routerLink]="stat.link" [queryParams]="stat.query">
+            <span class="card-icon"><app-icon [name]="stat.icon" /></span>
+            <span class="stat-text">
+              <span class="stat-label">{{ stat.label }}</span>
+              @if (stat.value === null) {
+                @if (statsLoading()) {
+                  <span class="stat-value" aria-label="Chargement">…</span>
+                } @else {
+                  <span class="stat-soon">—</span>
+                }
+              } @else {
+                <span class="stat-value">
+                  {{ stat.value }}
+                  @if (stat.globalValue !== null) {
+                    <small class="stat-global">sur {{ stat.globalValue }}</small>
+                  }
+                </span>
+              }
+            </span>
+          </a>
+        </li>
+      }
+    </ul>
 
-  <div class="grid dashboard-grid">
-    <article class="card">
+    <div class="grid dashboard-grid">
+      <article class="card">
+        <div class="row">
+          <div class="card-header">
+            <span class="card-icon"><app-icon name="music" /></span>
+            <h2>Dernières musiques</h2>
+          </div>
+          <a class="see-all" routerLink="/tracks">Tout voir<app-icon name="arrow-right" /></a>
+        </div>
+
+        @if (loading() && !recentTracks().length) {
+          <p class="muted">Chargement…</p>
+        } @else if (!error()) {
+          <ul class="recent-grid" aria-label="Dernières musiques ajoutées">
+            @for (track of recentTracks(); track track.id) {
+              <li class="recent">
+                <span class="thumb recent-cover">
+                  @if (coverUrls()[track.id]) {
+                    <img [src]="coverUrls()[track.id]" [alt]="'Couverture de ' + track.title" />
+                  } @else {
+                    <span class="thumb-placeholder" aria-hidden="true"><app-icon name="music" /></span>
+                  }
+                </span>
+                <b class="recent-title" [title]="track.title">{{ track.title }}</b>
+                <small class="muted">
+                  <span class="badge">{{ track.mimeType | audioFormat }}</span>
+                  {{ track.createdAt | shortDate }}
+                </small>
+              </li>
+            } @empty {
+              @if (filtered()) {
+                <li class="empty">
+                  Aucune musique dans {{ selectedIds().length > 1 ? 'ces catégories' : 'cette catégorie' }}.
+                  <button type="button" class="btn-ghost empty-reset" (click)="clearFilter()">Voir toutes les catégories</button>
+                </li>
+              } @else {
+                <li class="empty">
+                  Aucune musique pour l’instant.
+                  <a routerLink="/tracks">Importer ma première backing track</a>
+                </li>
+              }
+            }
+          </ul>
+        }
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <span class="card-icon"><app-icon name="clock" /></span>
+          <h2>Dernières activités</h2>
+        </div>
+        @if (loading() && !recentTracks().length) {
+          <p class="muted">Chargement…</p>
+        } @else if (!error()) {
+          <ol class="activity" aria-label="Derniers imports">
+            @for (track of recentTracks(); track track.id) {
+              <li>
+                @let createdHere = track.sourceType === 'CREATED';
+                <span class="activity-dot" aria-hidden="true"><app-icon [name]="createdHere ? 'audio-waveform' : 'upload'" /></span>
+                <span class="activity-text">
+                  {{ createdHere ? 'Création de' : 'Import de' }} <b>« {{ track.title }} »</b>
+                  <small class="muted">
+                    <time [attr.datetime]="track.createdAt">{{ track.createdAt | shortDate }}</time>
+                    @if (track.accesId) {
+                      · accès {{ track.accesId.accesName }}
+                    }
+                  </small>
+                </span>
+              </li>
+            } @empty {
+              <li class="muted">Aucune activité récente.</li>
+            }
+          </ol>
+        }
+      </article>
+    </div>
+
+    <article class="card breakdown-card">
       <div class="row">
         <div class="card-header">
-          <span class="card-icon"><app-icon name="music" /></span>
-          <h2>Dernières musiques</h2>
+          <span class="card-icon"><app-icon name="tag" /></span>
+          <div>
+            <h2>Répartition par catégorie</h2>
+            <p class="muted card-sub">
+              {{ filtered() ? 'Musiques de chaque catégorie sélectionnée' : 'Vos catégories les plus utilisées — cliquez pour filtrer' }}
+            </p>
+          </div>
         </div>
-        <a class="see-all" routerLink="/tracks">Tout voir<app-icon name="arrow-right" /></a>
       </div>
 
-      @if (loading()) {
-        <p class="muted">Chargement…</p>
-      } @else if (!error()) {
-        <ul class="recent-grid" aria-label="Dernières musiques ajoutées">
-          @for (track of recentTracks(); track track.id) {
-            <li class="recent">
-              <span class="thumb recent-cover">
-                @if (coverUrls()[track.id]) {
-                  <img [src]="coverUrls()[track.id]" [alt]="'Couverture de ' + track.title" />
+      @if (stats(); as current) {
+        @if (breakdown().rows.length) {
+          <ul class="bars" aria-label="Nombre de musiques par catégorie">
+            @for (row of breakdown().rows; track row.categoryId) {
+              <li>
+                @let label = row.count + ' musique' + (row.count > 1 ? 's' : '') + ' — ' + row.name;
+                @if (filtered()) {
+                  <div class="bar-row" [title]="label">
+                    <span class="bar-name">{{ row.name }}</span>
+                    <span class="bar-track"><span class="bar-fill" [style.width.%]="row.percent"></span></span>
+                    <span class="bar-count">{{ row.count }}</span>
+                  </div>
                 } @else {
-                  <span class="thumb-placeholder" aria-hidden="true"><app-icon name="music" /></span>
+                  <button type="button" class="bar-row" [title]="label" [attr.aria-label]="'Filtrer sur ' + row.name + ' (' + label + ')'" (click)="filterOn(row.categoryId)">
+                    <span class="bar-name">{{ row.name }}</span>
+                    <span class="bar-track"><span class="bar-fill" [style.width.%]="row.percent"></span></span>
+                    <span class="bar-count">{{ row.count }}</span>
+                  </button>
                 }
-              </span>
-              <b class="recent-title" [title]="track.title">{{ track.title }}</b>
-              <small class="muted">
-                <span class="badge">{{ track.mimeType | audioFormat }}</span>
-                {{ track.createdAt | shortDate }}
-              </small>
-            </li>
-          } @empty {
-            <li class="empty">
-              Aucune musique pour l’instant.
-              <a routerLink="/tracks">Importer ma première backing track</a>
-            </li>
+              </li>
+            }
+          </ul>
+          @if (breakdown().others > 0) {
+            <p class="muted breakdown-note">+ {{ breakdown().others }} autre{{ breakdown().others > 1 ? 's' : '' }} catégorie{{ breakdown().others > 1 ? 's' : '' }} utilisée{{ breakdown().others > 1 ? 's' : '' }}.</p>
           }
-        </ul>
-      }
-    </article>
-
-    <article class="card">
-      <div class="card-header">
-        <span class="card-icon"><app-icon name="clock" /></span>
-        <h2>Dernières activités</h2>
-      </div>
-      @if (loading()) {
+          @if (filtered() && selectedIds().length > 1) {
+            <p class="muted breakdown-note">
+              <app-icon name="alert" />Une musique peut appartenir à plusieurs catégories : elle compte dans chaque barre,
+              mais une seule fois dans les totaux (<b>{{ current.total }}</b> musique{{ current.total > 1 ? 's' : '' }} distincte{{ current.total > 1 ? 's' : '' }}).
+            </p>
+          }
+        } @else {
+          <p class="muted breakdown-empty">
+            {{ filtered() ? 'Aucune musique dans la sélection.' : 'Aucune catégorie attribuée à vos musiques pour l’instant.' }}
+          </p>
+        }
+      } @else if (statsLoading()) {
         <p class="muted">Chargement…</p>
-      } @else if (!error()) {
-        <ol class="activity" aria-label="Derniers imports">
-          @for (track of recentTracks(); track track.id) {
-            <li>
-              <span class="activity-dot" aria-hidden="true"><app-icon name="upload" /></span>
-              <span class="activity-text">
-                Import de <b>« {{ track.title }} »</b>
-                <small class="muted">
-                  <time [attr.datetime]="track.createdAt">{{ track.createdAt | shortDate }}</time>
-                  @if (track.accesId) {
-                    · accès {{ track.accesId.accesName }}
-                  }
-                </small>
-              </span>
-            </li>
-          } @empty {
-            <li class="muted">Aucune activité récente.</li>
-          }
-        </ol>
       }
     </article>
   </div>

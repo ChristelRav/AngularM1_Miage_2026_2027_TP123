@@ -11,7 +11,7 @@ import { Acces } from "./models/Acces.js";
 import { User } from "./models/User.js";
 import { audioSettingsToPublic, CUSTOM_PRESET, DEFAULT_PRESET, parseAudioSettings } from "./models/AudioSettings.js";
 import { EqualizerPreset } from "./models/EqualizerPreset.js";
-import { Track } from "./models/Track.js";
+import { Track, TRACK_SOURCE_TYPES } from "./models/Track.js";
 import { Category, CATEGORY_TYPES } from "./models/Category.js";
 import { Friendship, orderedPair } from "./models/Friendship.js";
 import { Playlist, PLAYLIST_NAME_MAX } from "./models/Playlist.js";
@@ -75,6 +75,36 @@ async function validateCategoryIds(raw) {
     if (found !== categoryIds.length) return { error: "Catégorie inconnue" };
   }
   return { categoryIds };
+}
+
+/**
+ * Lit le filtre facultatif `?categoryIds=` (paramètre répété et/ou valeurs
+ * séparées par des virgules). Retourne un tableau sans doublons (vide = pas de
+ * filtre), ou null si une valeur n'est pas un ObjectId.
+ */
+export function parseCategoryFilter(raw) {
+  if (raw === undefined || raw === null || raw === "") return [];
+  const values = (Array.isArray(raw) ? raw : [raw])
+    .flatMap((value) => String(value).split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (!values.every((value) => mongoose.isValidObjectId(value) && /^[0-9a-f]{24}$/i.test(value))) return null;
+  return [...new Set(values.map((value) => value.toLowerCase()))];
+}
+
+/**
+ * Filtre MongoDB des pistes d'un utilisateur, restreint aux catégories demandées.
+ * `$in` sur le tableau categoryIds : une piste est retenue si elle possède AU MOINS
+ * une des catégories (union), et n'apparaît qu'une fois même si elle en possède plusieurs.
+ * Les identifiants sont convertis en ObjectId pour pouvoir servir aussi dans un `$match`
+ * d'agrégation (qui, contrairement à find(), ne convertit pas les types).
+ */
+export function tracksFilterFor(ownerId, categoryIds = []) {
+  const filter = { ownerId: new mongoose.Types.ObjectId(String(ownerId)) };
+  if (categoryIds.length) {
+    filter.categoryIds = { $in: categoryIds.map((id) => new mongoose.Types.ObjectId(id)) };
+  }
+  return filter;
 }
 
 /**
@@ -479,6 +509,25 @@ const upload = multer({
   },
 });
 
+/*
+ * Créations du Music Lab : même stockage que les imports (data/uploads, nom
+ * aléatoire), mais le fichier est un WAV généré par Guitar Cloud. Un WAV non
+ * compressé pèse environ 10 Mo par minute : 100 Mo permettent un mixage de
+ * plusieurs morceaux complets, alors que 25 Mo s'arrêteraient vers 2 min 30.
+ */
+const MAX_CREATION_SIZE = 100 * 1024 * 1024;
+const CREATION_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/wave"]);
+const uploadCreation = multer({
+  storage,
+  limits: { fileSize: MAX_CREATION_SIZE, files: 1 },
+  fileFilter: (_request, file, callback) => {
+    if (file.fieldname === "audio" && CREATION_TYPES.has(file.mimetype)) return callback(null, true);
+    const error = new Error("Format audio non accepté");
+    console.error(`[multer] Création refusée : ${file.fieldname} ${file.mimetype}`, error);
+    return callback(error);
+  },
+});
+
 /**
  * Construit l'application Express sans ouvrir de port.
  * Cette séparation permet au serveur réel et aux tests de créer la même
@@ -775,6 +824,79 @@ export function createApp() {
     }
   });
 
+  /**
+   * Statistiques du tableau de bord de l'utilisateur connecté, éventuellement
+   * restreintes à des catégories (?categoryIds=a&categoryIds=b, union).
+   * Une seule agrégation sur `tracks` : une piste n'est comptée qu'une fois,
+   * même si elle appartient à plusieurs catégories sélectionnées.
+   */
+  app.get("/api/tracks/stats", auth, async (req, res, next) => {
+    try {
+      const categoryIds = parseCategoryFilter(req.query.categoryIds);
+      if (!categoryIds) {
+        console.warn(`[stats] Filtre de catégories invalide : ${req.query.categoryIds}`);
+        return res.status(400).json({ message: "Identifiant de catégorie invalide" });
+      }
+      const filter = tracksFilterFor(req.auth.sub, categoryIds);
+      console.log(`[stats] Calcul pour user=${req.auth.sub}, ${categoryIds.length} catégorie(s) filtrée(s)`);
+
+      const [facets] = await Track.aggregate([
+        { $match: filter },
+        {
+          $facet: {
+            totals: [
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: 1 },
+                  // Les anciennes pistes sans sourceType sont des imports.
+                  created: { $sum: { $cond: [{ $eq: ["$sourceType", "CREATED"] }, 1, 0] } },
+                },
+              },
+            ],
+            // Répartition par catégorie : $setUnion ignore un éventuel doublon dans le tableau d'une piste.
+            byCategory: [
+              { $project: { categoryIds: { $setUnion: [{ $ifNull: ["$categoryIds", []] }, []] } } },
+              { $unwind: "$categoryIds" },
+              ...(categoryIds.length ? [{ $match: { categoryIds: filter.categoryIds } }] : []),
+              { $group: { _id: "$categoryIds", count: { $sum: 1 } } },
+            ],
+            trackIds: [{ $project: { _id: 1 } }],
+          },
+        },
+      ]);
+
+      const total = facets.totals[0]?.total ?? 0;
+      const created = facets.totals[0]?.created ?? 0;
+
+      // Sans filtre : toutes les playlists de l'utilisateur (comportement d'origine).
+      // Avec filtre : celles qui contiennent au moins une des pistes retenues.
+      const playlistFilter = { ownerId: filter.ownerId };
+      if (categoryIds.length) playlistFilter.trackIds = { $in: facets.trackIds.map((track) => track._id) };
+      const playlists = await Playlist.countDocuments(playlistFilter);
+
+      // Seules les catégories actives sont renvoyées (nom et type pour l'affichage).
+      const categories = await Category.find({ _id: { $in: facets.byCategory.map((row) => row._id) }, isActive: true })
+        .select("name type")
+        .lean();
+      const countById = new Map(facets.byCategory.map((row) => [String(row._id), row.count]));
+      const byCategory = categories
+        .map((category) => ({
+          categoryId: String(category._id),
+          name: category.name,
+          type: category.type,
+          count: countById.get(String(category._id)) ?? 0,
+        }))
+        .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+      console.log(`[stats] total=${total}, créées=${created}, playlists=${playlists}`);
+      res.json({ categoryIds, total, imported: total - created, created, playlists, byCategory });
+    } catch (error) {
+      console.error("[stats] Erreur de calcul des statistiques", error);
+      next(error);
+    }
+  });
+
   /** Retourne les catégories d'une piste appartenant à l'utilisateur. */
   app.get("/api/tracks/:id/categories", auth, async (req, res, next) => {
     try {
@@ -837,7 +959,24 @@ export function createApp() {
     try {
       const page = Math.max(1, Number(req.query.page) || 1);
       const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 5));
-      const filter = { ownerId: req.auth.sub };
+      // Filtre facultatif par catégories : ?categoryIds=a&categoryIds=b (ou a,b).
+      const categoryIds = parseCategoryFilter(req.query.categoryIds);
+      if (!categoryIds) {
+        console.warn(`[tracks] Filtre de catégories invalide : ${req.query.categoryIds}`);
+        return res.status(400).json({ message: "Identifiant de catégorie invalide" });
+      }
+      const filter = tracksFilterFor(req.auth.sub, categoryIds);
+
+      // Filtre facultatif par origine : ?source=CREATED ou ?source=IMPORTED.
+      if (req.query.source !== undefined) {
+        const source = String(req.query.source).toUpperCase();
+        if (!TRACK_SOURCE_TYPES.includes(source)) {
+          console.warn(`[tracks] Origine inconnue : ${req.query.source}`);
+          return res.status(400).json({ message: "Origine inconnue : CREATED ou IMPORTED attendu" });
+        }
+        // Une ancienne piste sans le champ est un import : IMPORTED = « tout sauf CREATED ».
+        filter.sourceType = source === "CREATED" ? "CREATED" : { $ne: "CREATED" };
+      }
 
       console.log(`[tracks] Lecture page=${page}, limit=${limit}, user=${req.auth.sub}`);
 
@@ -879,6 +1018,8 @@ export function createApp() {
           : null,
         categoryIds: (track.categoryIds ?? []).map(String),
         categories: categoriesByTrack.get(String(track._id)) ?? [],
+        // Lecture « lean » : la valeur par défaut du modèle n'est pas appliquée aux anciennes pistes.
+        sourceType: track.sourceType ?? "IMPORTED",
         _id: undefined,
       }));
 
@@ -971,6 +1112,8 @@ export function createApp() {
           ownerId: req.auth.sub,
           ...(accesId && { accesId }),
           title: req.body.title || audioFile.originalname,
+          // Fichier envoyé par l'utilisateur : c'est un import.
+          sourceType: "IMPORTED",
           originalName: audioFile.originalname,
           storedName: audioFile.filename,
           mimeType: audioFile.mimetype,
@@ -1004,6 +1147,56 @@ export function createApp() {
   );
 
   /**
+   * Music Lab : enregistre une musique créée par l'utilisateur (superposition,
+   * découpage ou enregistrement au micro). Le fichier WAV est généré dans le
+   * navigateur ; il est stocké comme les imports (Multer, data/uploads) et un
+   * nouveau document est créé dans la collection `tracks` existante, avec
+   * sourceType CREATED forcé par le serveur. Les fichiers d'origine ne sont
+   * jamais modifiés : c'est toujours un nouveau fichier et une nouvelle piste.
+   */
+  app.post("/api/tracks/created", auth, uploadCreation.single("audio"), async (req, res, next) => {
+    const audioFile = req.file;
+    try {
+      if (!audioFile) {
+        console.warn(`[lab] Création sans fichier par ${req.auth.sub}`);
+        return res.status(400).json({ message: "Fichier audio requis" });
+      }
+      const title = typeof req.body.title === "string" ? req.body.title.replace(/\s+/g, " ").trim() : "";
+      const titleError = !title
+        ? "Le titre est requis"
+        : title.length > MAX_TITLE_LENGTH
+          ? `Le titre ne doit pas dépasser ${MAX_TITLE_LENGTH} caractères`
+          : null;
+      const { accesId, categoryIds, error: optionsError } = titleError ? {} : await validateTrackOptions(req.body);
+      if (titleError || optionsError) {
+        await removeUploadedFiles({ audio: [audioFile] }, "lab");
+        console.warn(`[lab] Création refusée : ${titleError || optionsError}`);
+        return res.status(400).json({ message: titleError || optionsError });
+      }
+
+      const track = await Track.create({
+        ownerId: req.auth.sub,
+        ...(accesId && { accesId }),
+        title,
+        sourceType: "CREATED",
+        originalName: audioFile.originalname,
+        storedName: audioFile.filename,
+        mimeType: audioFile.mimetype,
+        size: audioFile.size,
+        categoryIds,
+      });
+      const categoriesByTrack = await categoriesForTracks([track]);
+      await track.populate("accesId", "accesName");
+      console.log(`[lab] Création enregistrée : ${track.id} (${audioFile.size} octets)`);
+      res.status(201).json({ ...track.toPublic(), categories: categoriesByTrack.get(track.id) ?? [] });
+    } catch (error) {
+      console.error("[lab] Erreur pendant l'enregistrement d'une création", error);
+      if (audioFile) await removeUploadedFiles({ audio: [audioFile] }, "lab");
+      next(error);
+    }
+  });
+
+  /**
    * Import par liste : un seul fichier audio (champ `audio`) et plusieurs
    * titres (champ `titles`, répété). Le fichier est écrit une seule fois sur
    * le disque par Multer, puis un document `tracks` est créé par titre : tous
@@ -1035,6 +1228,8 @@ export function createApp() {
         const shared = {
           ownerId: req.auth.sub,
           ...(accesId && { accesId }),
+          // Fichier envoyé par l'utilisateur : chaque piste créée est un import.
+          sourceType: "IMPORTED",
           originalName: audioFile.originalname,
           storedName: audioFile.filename,
           mimeType: audioFile.mimetype,

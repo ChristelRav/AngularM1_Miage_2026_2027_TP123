@@ -1,0 +1,40 @@
+.add { margin: 0 0 0.75rem; }
+
+.layers { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.layer {
+  padding: 0.65rem 0.75rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--primary-fg);
+  border-radius: 10px;
+}
+.layer[data-status='loading'] { border-left-color: var(--border-hover); }
+.layer[data-status='error'] { border-left-color: var(--danger-fg); }
+
+.layer-head { display: flex; align-items: center; gap: 0.5rem; }
+.layer-number {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--blue-900);
+  background: var(--accent);
+  border-radius: 50%;
+}
+.layer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-length { flex-shrink: 0; font-size: 0.8rem; color: var(--muted); }
+
+.layer-controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0.75rem; margin-top: 0.5rem; }
+.layer-controls label { align-content: start; margin: 0; font-size: 0.8rem; }
+/* Label and value on one line; the controls keep their natural height. */
+.control-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.layer-controls output { font-weight: 700; color: var(--primary-fg); }
+
+.empty { padding: 1rem; text-align: center; font-size: 0.88rem; color: var(--muted); border: 2px dashed var(--border); border-radius: 10px; }
+
+@container (max-width: 420px) {
+  .layer-controls { grid-template-columns: minmax(0, 1fr); }
+}

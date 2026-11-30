@@ -1,0 +1,83 @@
+<p class="tool-intro">Choisissez une musique, puis le passage à garder. Cliquez sur la forme d’onde pour déplacer le bord le plus proche.</p>
+
+@if (libraryError(); as message) {
+  <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+} @else {
+  <label class="pick">
+    Musique à découper
+    <select #picker (change)="chooseTrack(picker.value)" [disabled]="loading() || !library().length">
+      <option value="">{{ library().length ? '— Choisir une musique —' : 'Aucune musique dans votre bibliothèque' }}</option>
+      @for (item of library(); track item.id) {
+        <option [value]="item.id" [selected]="track()?.id === item.id">{{ item.title }}</option>
+      }
+    </select>
+  </label>
+}
+
+@if (loading()) {
+  <p class="hint"><span class="spinner" aria-hidden="true"></span> Lecture de la musique…</p>
+}
+@if (loadError(); as message) {
+  <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+}
+
+@if (audio()) {
+  <canvas
+    #waveform
+    class="waveform"
+    role="img"
+    [attr.aria-label]="'Forme d’onde, passage gardé de ' + format(start(), true) + ' à ' + format(end(), true)"
+    (click)="clickWaveform($event)"
+  ></canvas>
+
+  <div class="bounds">
+    <label>
+      <span class="control-head">Début <output>{{ format(start(), true) }}</output></span>
+      <input type="range" min="0" [max]="duration()" step="0.1" [value]="start()" (input)="setStart($any($event.target).valueAsNumber)" />
+      <input
+        type="number"
+        min="0"
+        [max]="duration()"
+        step="0.1"
+        [value]="start()"
+        (change)="setStart($any($event.target).valueAsNumber)"
+        aria-label="Début en secondes"
+      />
+    </label>
+    <label>
+      <span class="control-head">Fin <output>{{ format(end(), true) }}</output></span>
+      <input type="range" min="0" [max]="duration()" step="0.1" [value]="end()" (input)="setEnd($any($event.target).valueAsNumber)" />
+      <input
+        type="number"
+        min="0"
+        [max]="duration()"
+        step="0.1"
+        [value]="end()"
+        (change)="setEnd($any($event.target).valueAsNumber)"
+        aria-label="Fin en secondes"
+      />
+    </label>
+  </div>
+
+  <div class="tool-actions">
+    <span class="summary">Passage gardé : <b>{{ format(selection(), true) }}</b> sur {{ format(duration(), true) }}</span>
+    <button type="button" (click)="preview()" [disabled]="!valid()">
+      <app-icon name="play" />{{ result() ? 'Réécouter' : 'Pré-écouter le passage' }}
+    </button>
+  </div>
+  @if (!valid()) {
+    <p class="hint">Le passage doit durer au moins {{ minCut }} seconde.</p>
+  }
+}
+
+@if (previewUrl()) {
+  <div class="preview">
+    <app-track-player [src]="previewUrl()" label="Pré-écoute du découpage" [listeningSettings]="false" />
+  </div>
+  <app-lab-save-form
+    [defaultTitle]="defaultTitle()"
+    [saving]="saving()"
+    [result]="saveResult()"
+    (save)="saveCut($event)"
+  />
+}

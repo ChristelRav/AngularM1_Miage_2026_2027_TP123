@@ -1,0 +1,90 @@
+<div class="bar">
+  <div class="dropdown">
+    <button
+      type="button"
+      class="trigger"
+      [class.active]="selected().length"
+      [attr.aria-expanded]="open()"
+      aria-haspopup="true"
+      aria-controls="category-filter-panel"
+      [disabled]="disabled()"
+      (click)="toggleOpen()"
+    >
+      <app-icon name="tag" />
+      <span class="trigger-label">{{ triggerLabel() }}</span>
+      @if (selected().length) {
+        <span class="trigger-count" aria-hidden="true">{{ selected().length }}</span>
+      }
+      <app-icon name="chevron-right" class="caret" />
+    </button>
+
+    @if (open()) {
+      <div id="category-filter-panel" class="panel" role="dialog" aria-label="Filtrer par catégories">
+        <input
+          class="search"
+          type="search"
+          placeholder="Rechercher une catégorie…"
+          aria-label="Rechercher une catégorie"
+          [value]="query()"
+          (input)="query.set($any($event.target).value)"
+        />
+
+        <div class="options">
+          <button
+            type="button"
+            class="option all"
+            role="checkbox"
+            [attr.aria-checked]="!selected().length"
+            (click)="clear()"
+          >
+            <span class="box" aria-hidden="true">@if (!selected().length) {<app-icon name="check" />}</span>
+            <span class="option-name">Toutes les catégories</span>
+          </button>
+
+          @for (group of groups(); track group.type) {
+            <p class="group-label">{{ group.label }}</p>
+            @for (category of group.options; track category._id) {
+              @let checked = isSelected(category);
+              @let n = count(category);
+              <button
+                type="button"
+                class="option"
+                role="checkbox"
+                [class.empty-option]="!n"
+                [attr.aria-checked]="checked"
+                (click)="toggle(category)"
+              >
+                <span class="box" aria-hidden="true">@if (checked) {<app-icon name="check" />}</span>
+                <span class="option-name">{{ category.name }}</span>
+                <span class="option-count" [attr.aria-label]="n + ' musique' + (n > 1 ? 's' : '')">{{ n }}</span>
+              </button>
+            }
+          } @empty {
+            <p class="no-result">Aucune catégorie ne correspond à « {{ query() }} ».</p>
+          }
+        </div>
+
+        <div class="panel-footer">
+          <button type="button" class="link-btn" [disabled]="!selected().length" (click)="clear()">Réinitialiser</button>
+          <button type="button" class="done" (click)="close()">Terminé</button>
+        </div>
+      </div>
+    }
+  </div>
+
+  @if (selected().length) {
+    <ul class="chips" aria-label="Filtres actifs">
+      @for (category of selected(); track category._id) {
+        <li class="chip" [attr.data-type]="category.type">
+          <span>{{ category.name }}</span>
+          <button type="button" class="chip-remove" [attr.aria-label]="'Retirer ' + category.name" (click)="remove(category)">
+            <app-icon name="x" />
+          </button>
+        </li>
+      }
+      <li>
+        <button type="button" class="reset" (click)="clear()"><app-icon name="refresh" />Réinitialiser</button>
+      </li>
+    </ul>
+  }
+</div>

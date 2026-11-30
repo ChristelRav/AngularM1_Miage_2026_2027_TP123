@@ -1207,104 +1207,196 @@ Dans musique des mes mes amis tu vas faire comme celle de tout a l'heure ce sont
   - suppression de « Hotel California » par l'interface : le fichier reste, et les 4 autres morceaux se lisent ; suppression des 4 autres une par une : le fichier reste jusqu'à la dernière, puis il est effacé.
 - Toutes les données de test ont été supprimées ; les pistes déjà présentes dans le compte démo n'ont pas été modifiées.
 
-# Section « Importer une liste » repliable
+# Abandon des albums et origine des musiques (`sourceType`)
 
 ## Prompt
 
-> Dans Backing Tracks, je veux mieux organiser les imports. La section « Importer une liste (TXT + un audio) » doit se trouver juste sous la carte d'import individuel, être ouverte par défaut, et avoir à côté de son titre une icône (chevron) pour masquer ou afficher son contenu. Le titre reste visible quand elle est repliée. Garder la carte d'import individuel, rester cohérent avec le design de Guitar-Cloud, bien séparer les deux modes d'import, avec une transition fluide et une icône qui change d'orientation selon l'état. Uniquement l'interface : pas de changement dans la logique des imports.
+> On abandonne complètement la fonctionnalité Album : retirer la rubrique de la bibliothèque, de la navigation et du dashboard, ainsi que ses pages et routes, sans supprimer de données encore utilisées. À la place de la card « Albums », afficher une card « Musiques enregistrées » pour les musiques que l'utilisateur a lui-même créées dans Guitar Cloud : leur nombre, l'accès à leur liste, leurs informations et leur lecture. Ajouter à chaque piste de `tracks` une origine `sourceType` : `CREATED` (créée dans Guitar Cloud) ou `IMPORTED` (importée depuis un fichier). Les pistes existantes sont `IMPORTED`. L'origine ne doit pas être confondue avec l'accès (public, privé, friendly). Garder l'architecture et les fonctionnalités existantes.
+>
+> Précision donnée ensuite : comme l'application n'a pas encore de fonctionnalité de création, mettre d'abord en place la partie base de données ; la manière de créer une musique sera définie plus tard.
 
-## Choix retenus
+## Analyse et choix retenus
 
-- **Placement** : la carte de l'import par liste quitte le bas de la page (pleine largeur) pour la colonne de gauche, sous la carte « Importer ». Les deux modes d'import sont ainsi regroupés, chacun dans sa carte. Une bordure dorée en haut de la seconde carte les distingue.
-- **Colonne étroite** : la mise en page du composant suit désormais la largeur de sa carte (`container-type: inline-size` et `@container`) au lieu de celle de l'écran. Les étapes s'empilent proprement dans la colonne de gauche comme sur un téléphone.
-- **Repli** : un bouton chevron dans l'en-tête, avec `aria-expanded`. Le chevron pointe vers le bas quand la section est ouverte et vers la droite quand elle est repliée, avec une rotation animée.
-  - L'ouverture et la fermeture animent la hauteur (`grid-template-rows` de `1fr` à `0fr`) et l'opacité. Pas d'animation si l'utilisateur a demandé moins de mouvements (`prefers-reduced-motion`).
-  - Le contenu replié reste dans la page : les fichiers choisis et l'aperçu sont conservés. Il est rendu `inert`, donc ignoré au clavier et par les lecteurs d'écran.
+- **Albums** : seule une page d'attente côté frontend existait (page, route, entrée de la sidebar marquée « Bientôt », case du dashboard). Il n'y avait ni route backend ni collection `albums` dans MongoDB : aucune donnée n'a été supprimée. Le composant `coming-soon`, dont la page Albums était la dernière utilisatrice, est supprimé aussi.
+- **Création de musique** : le code ne contient aucun mécanisme de création (pas d'enregistrement par micro ; l'égaliseur et le pitch ne font qu'enregistrer des réglages). La partie données est donc prête, mais aucune route ne produit encore de piste `CREATED`. Le modèle et le filtre sont prêts pour la future fonctionnalité.
+- **`sourceType`** : champ du modèle `Track` avec les valeurs `CREATED` et `IMPORTED`, et `IMPORTED` par défaut. Les deux routes d'import l'écrivent explicitement à `IMPORTED`, et le client ne peut pas le choisir. Il est indépendant de `accesId`.
+- **Pistes existantes** : une migration séparée (`npm run migrate:tracks-source`, comme `migrate:tracks-access`) donne `IMPORTED` aux pistes sans origine, sans modifier `updatedAt`. Par sécurité, la lecture et le filtre traitent aussi une piste sans le champ comme un import.
+- **Liste des musiques enregistrées** : plutôt qu'une nouvelle page, `GET /api/tracks` accepte un filtre `?source=`. La page Backing Tracks affiche un sélecteur « Toutes / Importées / Enregistrées », conservé dans l'URL (`/tracks?source=CREATED`). La card du dashboard mène à cette liste, qui réutilise la pagination, le lecteur et les actions existants.
+- **Dashboard** : la card « Musiques importées » compte maintenant les imports seulement (total moins musiques créées), et les « Dernières activités » distinguent « Création de » et « Import de ».
+
+## Fichiers créés
+
+| Fichier créé | Contenu |
+|---|---|
+| `backend/src/migrations/migrate-tracks-source.js` | `migrateTracksWithoutSource({ dryRun })` : `IMPORTED` pour les pistes sans origine (`$exists: false` ou `null`), `timestamps: false`. Peut être relancée sans effet. |
+| `backend/src/scripts/migrate-tracks-source.js` | Commande `npm run migrate:tracks-source` (option `--dry-run` pour simuler). |
+| `backend/test/track-source.test.js` | Schéma (valeurs, défaut, index, refus d'une autre valeur) ; migration simulée et réelle ; `401` sans JWT. Test d'intégration avec MongoDB : imports individuel et par liste en `IMPORTED`, piste `CREATED` publique (origine et accès indépendants), ancienne piste sans le champ, filtres `CREATED` / `IMPORTED`, `400` pour une origine inconnue, `updatedAt` inchangé par la migration. |
 
 ## Fichiers modifiés
 
 | Fichier modifié | Modifications faites |
 |---|---|
-| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Nouvelle colonne `import-column` qui contient la carte « Importer » (inchangée) puis la carte de l'import par liste, déplacée depuis le bas de la page. |
-| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Styles de `import-column` (espacement entre les deux cartes, sans marge en double sur mobile) et bordure dorée de la carte d'import par liste. |
-| `frontend-starter/src/app/shared/components/batch-import/batch-import.ts` | Signal `expanded` (ouvert par défaut) et méthode `toggle()`. La logique d'import n'a pas changé. |
-| `frontend-starter/src/app/shared/components/batch-import/batch-import.html` | Bouton chevron dans l'en-tête ; contenu enveloppé dans une zone repliable (`role="region"`, `inert` quand elle est repliée) ; la phrase sur le fichier partagé est regroupée dans un seul élément pour bien passer à la ligne dans une colonne étroite. |
-| `frontend-starter/src/app/shared/components/batch-import/batch-import.css` | Rotation du chevron, transition de hauteur et d'opacité, prise en compte de `prefers-reduced-motion`, `overflow: clip` avec une marge pour ne pas couper les contours de focus, requête de conteneur à la place de la requête d'écran. |
-| `frontend-starter/src/app/shared/components/batch-import/batch-import.spec.ts` | Nouveau test : ouvert par défaut, repli et dépli au clic sur le chevron (`aria-expanded`, `inert`, titre toujours visible), et sélection conservée. |
+| `backend/src/models/Track.js` | Constante `TRACK_SOURCE_TYPES`, champ `sourceType` (enum, défaut `IMPORTED`), index `{ownerId, sourceType, createdAt}`, `sourceType` dans `toPublic()`. |
+| `backend/src/app.js` | `GET /api/tracks` : filtre `?source=CREATED\|IMPORTED` (`400` sinon) et `sourceType` dans chaque piste. `POST /api/tracks` et `POST /api/tracks/batch` enregistrent `sourceType: "IMPORTED"`. |
+| `backend/package.json` | Script `migrate:tracks-source`. |
+| `API_CONTRACT.md` | Paramètre `source` de `GET /tracks` et section « Origine des pistes (`sourceType`) ». |
+| `frontend-starter/src/app/components/albums-page/` | **Supprimé.** |
+| `frontend-starter/src/app/shared/components/coming-soon/` | **Supprimé** (n'était plus utilisé). |
+| `frontend-starter/src/app/routes.ts` | Route `albums` retirée ; une ancienne adresse `/albums` redirige vers le dashboard. |
+| `frontend-starter/src/app/shared/components/sidebar/sidebar.ts` et `.spec.ts` | Entrée « Albums » retirée ; plus aucune page « Bientôt ». |
+| `frontend-starter/src/app/shared/models/track.model.ts` | Type `TrackSource` et champ `sourceType`. |
+| `frontend-starter/src/app/shared/services/track.service.ts` | `list(page, limit, source?)`. |
+| `frontend-starter/src/app/components/dashboard-page/` (`.ts`, `.html`, `.spec.ts`) | Card « Musiques enregistrées » (nombre de pistes `CREATED`, lien vers `/tracks?source=CREATED`) à la place d'« Albums » ; « Musiques importées » sans les créations ; activités « Création de » / « Import de ». |
+| `frontend-starter/src/app/components/tracks-page/` (`.ts`, `.html`, `.css`, `.spec.ts`) | Filtre « Toutes / Importées / Enregistrées » lu et écrit dans l'URL ; badge « Créée » sur les musiques créées ; message adapté quand la liste filtrée est vide. Nouveaux tests du filtre. |
+
+## Base de données
+
+```text
+npm run migrate:tracks-source -- --dry-run
+[migration] Simulation : 30 track(s) sans origine recevraient sourceType = IMPORTED.
+npm run migrate:tracks-source
+[migration] sourceType = IMPORTED : 30 track(s) mis à jour sur 30.
+npm run migrate:tracks-source
+[migration] sourceType = IMPORTED : 0 track(s) mis à jour sur 0.
+```
+
+Résultat : 30 pistes `IMPORTED`, 0 `CREATED`, aucune sans origine. Seul le champ `sourceType` a été ajouté : les autres données des pistes n'ont pas changé.
 
 ## Vérifications
 
-- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi, sans avertissement.
-- Dans Chrome (1400 px et 390 px), sans lancer d'import :
-  - la section est ouverte à l'arrivée sur la page, placée 20 px sous la carte « Importer », dans la même colonne ;
-  - repliée, la carte ne mesure plus que 98 px (titre et chevron visibles) ; 150 ms après le clic, elle mesure 302 px, donc la transition est bien animée ;
-  - rouverte, elle affiche toujours les 5 titres et le bouton « Importer 5 morceaux » ;
-  - aucun débordement horizontal.
+- `backend` : avec la base, 41 réussis sur 43, dont les 4 nouveaux tests. Les deux échecs (`api.test.js` sur les accès, `playlist-other-tracks.test.js`) existaient avant cette évolution. Les tests des playlists, des amitiés, de la découverte et des deux imports réussissent.
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 66 réussis ; `npm run build` → réussi, sans avertissement.
+- Dans Chrome, avec le compte démo (une piste `CREATED` de test insérée en base, puisqu'il n'existe pas encore d'écran de création) :
+  - plus d'« Albums » dans la sidebar ni dans la page ; `/albums` redirige vers le dashboard ;
+  - dashboard : « Musiques importées = 30 », « Playlists = 1 », « Musiques enregistrées = 1 » ; activité « Création de « Ma composition (test) » » ;
+  - la card ouvre `/tracks?source=CREATED` avec le filtre « Enregistrées » actif : la piste s'affiche avec son badge, son format, sa taille et sa date, et se lit dans le lecteur ;
+  - un import individuel est bien enregistré `IMPORTED` (réponse et base) et apparaît dans « Importées » ; la card « Musiques importées » passe à 31 ;
+  - les pages et routes des playlists et des amis répondent normalement.
+- Les données de test ont été supprimées, avec leurs fichiers.
 
-# Disposition de Backing Tracks : « Mes pistes » à gauche, les imports à droite
+## Reste à faire
+
+- Définir comment l'utilisateur **crée** une musique dans Guitar Cloud, puis ajouter la route et l'écran qui l'enregistrent avec `sourceType: "CREATED"`. → Fait dans la section suivante (Music Lab).
+
+# Refonte du Music Lab : superposition, découpage, enregistrement (et Mes créations)
+
+> **Mise à jour.** Dans une première version, cette page affichait aussi l'égaliseur et la tonalité. Ils ont ensuite été retirés du Music Lab, et la page est passée à une navigation par cards (voir la section suivante, « Music Lab : navigation par cards, sans égaliseur ni tonalité »). Les points ci-dessous décrivent la version actuelle ; les mentions de l'ancienne version sont signalées.
 
 ## Prompt
 
-> Dans Backing Tracks, le bloc « Mes pistes » passe par-dessus les deux formulaires d'import. Je veux trois blocs sans aucun chevauchement : « Mes pistes » à gauche, et à droite les deux formulaires l'un au-dessus de l'autre (« Importer », puis « Importer une liste (TXT + un audio) »). Les blocs doivent s'empiler proprement sur les petits écrans. On garde le design et les fonctionnalités : seulement la mise en page.
+> Je refais entièrement le Music Lab, sur une seule page, avec cinq outils et une section « Mes créations ». Trois outils créent de vraies musiques :
+> - la **superposition** de plusieurs pistes de ma bibliothèque, avec le volume et le départ de chacune ;
+> - le **découpage** d'une piste, avec sa forme d'onde, un début et une fin précis ;
+> - l'**enregistrement** au micro (guitare ou autre instrument).
+>
+> Dans les trois cas : pré-écoute, export d'un vrai fichier audio, puis enregistrement dans ma collection `tracks` **existante**, avec `sourceType: "CREATED"`, sans jamais modifier les fichiers d'origine.
+>
+> L'**égaliseur** et la **tonalité** ont déjà été développés par mon binôme : je veux les réutiliser tels quels, sans deuxième version. Ils agissent sur l'écoute et ne doivent jamais créer de musique.
+>
+> Aucune nouvelle collection : uniquement `tracks`, en gardant l'import en `IMPORTED`. Ne rien casser (import, playlists, amis, notifications, accès), garder le design, lancer les tests et le build.
 
-## Cause du chevauchement
+## Analyse et choix retenus
 
-La page utilisait la grille globale `.grid` (`1fr 2fr`). La carte « Importer » ne descendait jamais sous 347 px, à cause de la largeur propre de ses champs fichier. Une colonne `1fr` ne rétrécit pas sous la taille de son contenu : dès que l'écran se réduisait, la carte débordait sur l'espace entre les colonnes, puis sur « Mes pistes ». J'ai mesuré dans Chrome 30 px de chevauchement à 1200 px et 122 px à 760 px.
+- **Ancienne page** : elle ne contenait qu'un lien vers le visualiseur et trois idées marquées « Bientôt » (métronome, accordeur, boucle A-B). Tout est remplacé. La page Visualiseur audio n'est pas touchée.
+- **Base de données** : aucune nouvelle collection. Le champ `sourceType` existait déjà dans `tracks` (ajouté et migré à la section précédente : les pistes existantes sont `IMPORTED`). Les créations sont de nouveaux documents `tracks` avec les champs habituels (`ownerId`, `title`, `storedName`, `mimeType`, `size`, `accesId` privé par défaut).
+- **Backend** : une seule nouvelle route, `POST /api/tracks/created`. Elle réutilise le stockage Multer (`data/uploads`, nom aléatoire), le modèle `Track`, `validateTrackOptions()` et le nettoyage du fichier en cas d'erreur. `sourceType: "CREATED"` est fixé par le serveur.
+- **Format des créations** : WAV PCM 16 bits, généré dans le navigateur. Le navigateur ne sait pas encoder en MP3 sans bibliothèque externe, et un WAV est lisible partout.
+  - Un WAV pèse environ 10 Mo par minute : la route a donc sa propre limite de **100 Mo** (environ 8 minutes) et n'accepte que le WAV. La limite de 25 Mo des imports ne change pas.
+  - Les outils limitent un mixage ou un enregistrement à 8 minutes.
+- **Traitements audio** (Web Audio API, déjà utilisée par le lecteur) :
+  - le décodage passe par l'`AudioContext` partagé (`decodeAudioData`) ;
+  - le mixage, le découpage, l'encodage WAV et la forme d'onde sont des **fonctions pures** sur les échantillons (`shared/utils/audio-processing.ts`), testées sans navigateur ;
+  - au mixage, si la somme des pistes dépasse le niveau maximal, tout le résultat est baissé de la même quantité, pour éviter la distorsion tout en gardant l'équilibre entre les pistes ;
+  - l'enregistrement utilise `MediaRecorder`, avec l'annulation d'écho, la réduction de bruit et le gain automatique **désactivés**, car ils abîmeraient le son d'un instrument ;
+  - l'enregistrement est ensuite décodé et converti en WAV, comme les autres créations.
+- **Pré-écoute** : elle passe par le lecteur existant (`app-track-player`). Dans le Music Lab, il joue le son d'origine, sans égaliseur ni tonalité (voir la section suivante). Toute modification d'un réglage oblige à réécouter avant d'enregistrer.
+- **Égaliseur et tonalité** *(ancienne version, retirée)* : ils étaient affichés dans deux cartes grâce à une entrée `part` ajoutée au composant `app-equalizer` de mon binôme. Cet ajout a été annulé quand ils ont été retirés du Music Lab : le composant est revenu à sa version d'origine. Ils restent disponibles sous le lecteur dans le reste de l'application.
+- **Mes créations** : `GET /api/tracks?source=CREATED` (route et filtre existants), donc seulement les pistes `CREATED` de l'utilisateur connecté. Lecture dans le lecteur habituel ; un lien ouvre Backing Tracks filtré pour les actions habituelles (accès, catégories, playlists, suppression), selon les règles d'accès existantes.
 
-## Choix retenus
+## Fichiers créés
 
-- **Une grille propre à la page** (`.tracks-layout`), avec des zones nommées : « Mes pistes » à gauche (2/3), les deux formulaires empilés à droite (1/3). Les colonnes en `minmax(0, …)` peuvent rétrécir sans que leur contenu ne déborde. La grille globale `.grid`, utilisée par d'autres pages, n'est pas modifiée.
-- Les champs fichier de la colonne d'import suivent la largeur de leur carte (`width: 100%; min-width: 0`).
-- **Responsive** : au-dessous de 1100 px, « Mes pistes » prend toute la largeur et les deux formulaires se placent côte à côte en dessous ; au-dessous de 720 px, tout s'empile.
-- « Mes pistes » est maintenant **en premier dans le HTML** : l'ordre de lecture au clavier et pour les lecteurs d'écran correspond à l'ordre visuel.
+| Fichier créé | Contenu |
+|---|---|
+| `backend/test/lab-creations.test.js` | `401` sans JWT. Test d'intégration avec MongoDB : erreurs (sans fichier, titre vide, MP3 refusé, accès invalide) sans document ni fichier laissé ; création `CREATED` (titre nettoyé, WAV, accès privé, propriétaire) dans un **nouveau** fichier, original inchangé octet par octet ; WAV de 30 Mo refusé à l'import mais accepté en création ; `sourceType` envoyé par le client ignoré à l'import ; filtre `CREATED`, lecture et suppression. |
+| `frontend-starter/src/app/shared/utils/audio-processing.ts` (+ `.spec.ts`) | `mixAudio()` (volume, décalage, mono sur deux canaux, protection contre la saturation), `sliceAudio()`, `encodeWav()`, `computePeaks()`, `fromAudioBuffer()`, `formatSeconds()`. 7 tests, dont l'en-tête et les échantillons du WAV. |
+| `frontend-starter/src/app/shared/services/lab.service.ts` | Bibliothèque de l'utilisateur (pages de `GET /api/tracks`), décodage d'une piste ou d'un enregistrement, `saveCreation()` → `POST /api/tracks/created`. |
+| `frontend-starter/src/app/shared/components/lab-save-form/` | Titre de la nouvelle musique et bouton « Enregistrer dans mes créations », commun aux trois outils. |
+| `frontend-starter/src/app/shared/styles/lab-tool.css` | Styles communs des trois outils. |
+| `frontend-starter/src/app/components/lab-mixer/` (+ `.spec.ts`) | Superposition : jusqu'à 6 pistes, volume de 0 à 150 %, départ en secondes, durée du résultat, pré-écoute du vrai mixage, enregistrement. 2 tests. |
+| `frontend-starter/src/app/components/lab-trimmer/` | Découpage : forme d'onde (clic = déplace le bord le plus proche), début et fin au dixième de seconde (curseur ou saisie), 0,5 s minimum, pré-écoute, enregistrement. |
+| `frontend-starter/src/app/components/lab-recorder/` | Enregistrement : démarrer / arrêter, chronomètre, niveau d'entrée, arrêt automatique à 8 min, pré-écoute, recommencer, enregistrement ; messages clairs si le micro est refusé, absent ou occupé. |
+| `frontend-starter/src/app/components/lab-creations/` | « Mes créations » : liste paginée des pistes `CREATED`, lecture, lien vers Backing Tracks. |
+| `frontend-starter/src/app/components/music-lab-page/music-lab-page.spec.ts` | Tests de la page (réécrits pour les cards, voir la section suivante) ; « Mes créations » limité aux `CREATED` et rechargé après une création. |
 
 ## Fichiers modifiés
 
 | Fichier modifié | Modifications faites |
 |---|---|
-| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Le conteneur `grid` devient `tracks-layout`. La carte « Mes pistes » (classe `tracks-card`) passe avant la colonne des deux formulaires. Le contenu des trois cartes n'a pas changé. |
-| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Grille `tracks-layout` (zones `tracks` et `imports`, colonnes `minmax(0, 2fr) minmax(0, 1fr)`), colonne `import-column`, champs fichier à 100 %, deux paliers responsive (1100 px et 720 px). |
+| `backend/src/app.js` | Configuration Multer `uploadCreation` (même stockage, WAV seulement, 100 Mo) et route `POST /api/tracks/created`. |
+| `API_CONTRACT.md` | Ligne `POST /tracks/created` et description dans la section « Origine des pistes ». |
+| `frontend-starter/src/app/components/music-lab-page/` (`.ts`, `.html`, `.css`) | Page entièrement réécrite. Première version : toutes les cartes affichées l'une sous l'autre, y compris Tonalité et Égaliseur. Version actuelle : cards des trois outils et « Mes créations » (voir la section suivante). |
+| `frontend-starter/src/app/shared/components/equalizer/` (`.ts`, `.html`) | *Ancienne version* : entrée `part` et identifiants uniques. **Annulé** depuis : le composant de mon binôme est revenu à sa version d'origine. |
+| `frontend-starter/src/app/shared/components/icon/icon.ts` | Icônes `scissors` et `mic`. |
 
 ## Vérifications
 
-- Mesure de la position des trois blocs dans Chrome à 1600, 1400, 1200, 1024, 900, 760 et 390 px : **aucun chevauchement**, aucun contenu qui dépasse de sa carte, aucun défilement horizontal, et 20 px entre les blocs partout.
-- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis (les tests des deux formulaires et de la liste sont inchangés) ; `npm run build` → réussi, sans avertissement.
+- `backend` : `npm test` → 33 réussis, 12 ignorés (tests MongoDB) ; avec la base : 43 réussis sur 45. Les deux échecs (`api.test.js` sur les accès, `playlist-other-tracks.test.js`) existaient déjà avant ces modifications.
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 77 réussis ; `npm run build` → réussi, sans avertissement.
+- Dans Chrome, avec le compte démo et des pistes de test importées (micro simulé par Chrome pour l'enregistrement) :
+  - superposition d'une piste de 3 s et d'une piste de 2 s (volume 50 %, départ à 2 s) : fichier WAV de 4,0 s ;
+  - découpage d'une piste de 12 s entre 2 s et 9,5 s : fichier WAV de 7,5 s ;
+  - enregistrement au micro de 3 s : fichier WAV de 3,36 s ;
+  - les trois créations sont des documents `tracks` `CREATED` du compte démo, avec un vrai fichier WAV dans `data/uploads` ; les fichiers d'origine sont identiques (empreinte SHA-256) ; aucune nouvelle collection ;
+  - *(ancienne version)* changer la tonalité et l'ambiance de l'égaliseur ne créait aucune piste (3 avant, 3 après) ;
+  - « Mes créations » affiche les trois créations, et la lecture fonctionne ; pas de débordement sur mobile (390 px) ;
+  - toutes les données de test ont été supprimées.
+- **Base vidée par une action extérieure** : entre 11 h 50 et 12 h 05 (heure de mes tests), la base partagée a perdu tous ses utilisateurs sauf le compte démo, toutes ses pistes, playlists et amitiés, ainsi que les fichiers audio de `data/uploads`. Ce n'est pas lié à cette évolution : aucun code du projet ne fait cela, et pendant ce temps je n'ai lancé que des commandes frontend. Le compte démo a gardé le même identifiant, donc la base n'a pas été recréée. Les données de référence (52 catégories, 3 accès, 7 ambiances) sont intactes.
 
-# Disposition de Backing Tracks : l'import par liste en haut, à l'horizontale (correction)
+## Reste à faire
+
+- Vérifier avec un vrai micro : en mode automatique, l'indicateur de niveau est resté à 0 % avec le micro simulé de Chrome, alors que l'enregistrement fonctionne.
+- Les créations sont en WAV (fichiers plus lourds que du MP3). Un export compressé demanderait une bibliothèque d'encodage.
+
+# Music Lab : navigation par cards, sans égaliseur ni tonalité
 
 ## Prompt
 
-> En fait, ce que je demandais depuis le début : « Importer une liste (TXT + un audio) » doit être au-dessus de « Mes pistes » et de « Importer », en horizontal.
+> Je simplifie le Music Lab. On retire complètement la Tonalité et l'Égaliseur de cette page (cartes, boutons, contrôles, et le code devenu inutile s'il ne sert pas ailleurs), et on garde la Superposition, le Découpage et l'Enregistrement. Je veux une page plus moderne : une card par outil (icône, titre, courte description) ; un clic ouvre l'outil dans la page, un seul à la fois, avec un moyen simple de revenir aux cards. Espacements, couleurs, animations discrètes et survols soignés. « Mes créations » est conservée, avec les créations existantes et leur lien avec les utilisateurs. Pas de nouvelle collection, pas de changement du modèle `tracks`, ne rien casser (import, créations, lecture), et mettre à jour ce rapport.
 
-## Choix retenus
+## Analyse et choix retenus
 
-- La grille `tracks-layout` a deux rangées :
-  - en haut, la carte « Importer une liste » sur toute la largeur ;
-  - en dessous, « Mes pistes » à gauche (2/3) et « Importer » à droite (1/3).
-
-  Les colonnes restent en `minmax(0, …)` : aucun bloc ne peut en chevaucher un autre.
-- **Formulaire horizontal** : dans une carte large, les étapes 1 (TXT) et 2 (audio) sont côte à côte, le récapitulatif et ses boutons sont sur une ligne, et l'aperçu des titres passe sur deux colonnes (nouvelle requête de conteneur à partir de 900 px). La section reste repliable avec son chevron.
-- Au-dessous de 1100 px, les trois blocs s'empilent dans le même ordre : liste, Mes pistes, Importer.
-- L'ordre du HTML suit l'ordre visuel. La colonne intermédiaire `import-column` est supprimée.
+- **Égaliseur et tonalité** : le composant `app-equalizer` et `EqualizerService` de mon binôme servent aussi au **lecteur commun** (`app-track-player`), utilisé dans Backing Tracks, les playlists, Découvrir, etc. Ils sont donc **conservés** pour le reste de l'application. Dans le Music Lab :
+  - les deux cartes sont supprimées ;
+  - l'entrée `part` que j'avais ajoutée au composant ne servait qu'à elles : elle est retirée, et le composant revient **exactement** à sa version d'origine ;
+  - les lecteurs du Music Lab (pré-écoutes et « Mes créations ») affichaient eux aussi un bouton « Égaliseur ». Le lecteur reçoit une entrée `listeningSettings` (`true` par défaut, donc rien ne change ailleurs). À `false`, il n'affiche ni bouton ni panneau, et joue le **son d'origine** (bandes à plat, tonalité d'origine), ce qui correspond à ce qui est enregistré.
+- **Navigation par cards** : l'accueil affiche trois cards (Superposition, Découpage, Enregistrement). Un clic ouvre l'outil seul, dans un espace dédié (`@switch` : un seul composant d'outil existe à la fois, donc le micro et les pré-écoutes sont libérés en changeant d'outil).
+  - Pour revenir : un bouton « Tous les outils », et des onglets pour passer directement à un autre outil.
+  - L'outil ouvert est gardé dans l'URL (`/music-lab?outil=decoupage`), ce qui fait aussi marcher le bouton « Précédent » du navigateur.
+  - Le focus est placé sur le titre de l'outil ouvert, puis revient sur sa card au retour (clavier et lecteurs d'écran).
+- **Design** : une couleur par outil (bleu, or, rose) pour l'icône, le halo de la card, le lien « Ouvrir » et la bordure de l'espace ouvert. Les cards se soulèvent légèrement au survol et apparaissent l'une après l'autre ; l'outil ouvert apparaît en fondu. Les animations sont désactivées si l'utilisateur a demandé moins de mouvements. Sur mobile, les cards passent en une colonne avec l'icône à gauche.
+- **« Mes créations »** est inchangée : elle reste visible sous les cards comme sous l'outil ouvert. Les données ne sont pas touchées : aucune modification du backend, de `tracks` ni des créations existantes.
 
 ## Fichiers modifiés
 
 | Fichier modifié | Modifications faites |
 |---|---|
-| `frontend-starter/src/app/components/tracks-page/tracks-page.html` | Ordre des blocs : carte « Importer une liste », puis « Mes pistes », puis carte « Importer » (classe `single-card`). Le contenu des cartes n'a pas changé. |
-| `frontend-starter/src/app/components/tracks-page/tracks-page.css` | Zones de grille `'batch batch' / 'tracks single'`, empilement au-dessous de 1100 px, champs fichier de la carte « Importer » à 100 %. |
-| `frontend-starter/src/app/shared/components/batch-import/batch-import.css` | Aperçu des titres sur deux colonnes quand la carte fait au moins 900 px de large. |
+| `frontend-starter/src/app/components/music-lab-page/` (`.ts`, `.html`, `.css`) | Réécrite : accueil avec trois cards ; espace de l'outil ouvert (bouton « Tous les outils », onglets) ; outil gardé dans l'URL (`?outil=`) ; gestion du focus ; cartes Égaliseur et Tonalité supprimées ; « Mes créations » en bas. |
+| `frontend-starter/src/app/components/music-lab-page/music-lab-page.spec.ts` | 4 tests : trois cards et aucun égaliseur ni tonalité ; un seul outil ouvert à la fois, changement d'outil et retour aux cards ; ouverture depuis l'URL ; « Mes créations » limité aux `CREATED` et rechargé après une création. |
+| `frontend-starter/src/app/shared/components/equalizer/` (`.ts`, `.html`) | Retour à la version d'origine (entrée `part` et identifiants uniques retirés). |
+| `frontend-starter/src/app/shared/components/track-player/` (`.ts`, `.html`) | Entrée `listeningSettings` (vrai par défaut) : à `false`, pas de bouton ni de panneau d'égaliseur, et son d'origine. Les 4 lectures des réglages passent par un seul calcul, `appliedSettings`. |
+| `frontend-starter/src/app/components/lab-mixer/`, `lab-trimmer/`, `lab-recorder/`, `lab-creations/` (`.html`) | Lecteurs en `[listeningSettings]="false"`. Mixeur et découpage : étiquette et valeur alignées sur une ligne (le champ « Départ » n'est plus étiré). |
+| `frontend-starter/src/app/components/lab-mixer/lab-mixer.spec.ts` | Vérifie que la pré-écoute est jouée sans égaliseur ni tonalité. |
+| `RAPPORT_IA.md` | Section précédente actualisée (égaliseur et tonalité signalés comme retirés), et cette section. |
 
 ## Vérifications
 
-- Dans Chrome, à 1600, 1400, 1200, 1024, 900, 760 et 390 px : aucun chevauchement, aucun débordement, pas de défilement horizontal. À 1400 px, avec un TXT de 5 titres et un fichier audio choisis, les étapes 1 et 2 sont côte à côte et l'aperçu est sur deux colonnes, toujours sans chevauchement.
-- `frontend-starter` : `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi, sans avertissement.
-
-## Ajustement demandé ensuite
-
-> Échanger la place de « Mes pistes » et de « Importer », et agrandir un peu le bloc « Importer ».
-
-- Sous l'import par liste, « Importer » passe à gauche et « Mes pistes » à droite. Les colonnes passent de `2fr 1fr` à `minmax(0, 2fr) minmax(0, 3fr)` : « Importer » occupe 2/5 de la largeur au lieu d'un tiers (393 px au lieu de 327 px à 1400 px de large). Sur un petit écran, l'ordre est : liste, Importer, Mes pistes.
-- Dans le HTML, la carte « Importer » passe avant « Mes pistes », pour que l'ordre de lecture suive l'ordre visuel.
-- Fichiers modifiés : `tracks-page.html` (ordre des deux cartes) et `tracks-page.css` (colonnes et zones de la grille).
-- Vérifications : dans Chrome, de 1600 à 390 px, aucun chevauchement ni débordement ; `npm test -- --build-target gpc:build` → 64 réussis ; `npm run build` → réussi.
+- `frontend-starter` : `npm test -- --build-target gpc:build` → 78 réussis ; `npm run build` → réussi, sans avertissement.
+- `backend` : `npm test` → 33 réussis, 12 ignorés (tests MongoDB), 0 échec. Le backend n'a pas été modifié.
+- Dans Chrome, avec le compte démo et deux pistes de test :
+  - accueil : 3 cards, aucune trace d'égaliseur ni de tonalité ; la card survolée se soulève de 4 px ;
+  - ouverture de Superposition (`?outil=superposition`), changement vers Enregistrement, bouton « Précédent » du navigateur, puis « Tous les outils » : un seul outil affiché à chaque fois, focus sur le titre puis sur la card ;
+  - une superposition réelle enregistrée : document `tracks` `CREATED` du compte démo, avec son fichier ; elle apparaît dans « Mes créations » et se lit, sans bouton d'égaliseur ;
+  - dans Backing Tracks, le lecteur a toujours son bouton d'égaliseur ;
+  - mobile (390 px) : cards en une colonne, pas de débordement ;
+  - seules les données créées par le test ont été supprimées.
+- **Compte démo utilisé en même temps** : pendant les vérifications, une autre personne utilisait le compte démo (import de « Ce monde », « Last Christmas », « French Kiss », et une création « Superposition de French Kiss + Last Christmas », supprimée ensuite depuis l'interface). Le script de test a été corrigé pour ne supprimer que ce qu'il crée lui-même (repérage par identifiant). Les 3 musiques importées sont intactes.

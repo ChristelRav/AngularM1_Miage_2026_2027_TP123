@@ -1,0 +1,31 @@
+.recorder {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.timer { display: flex; align-items: baseline; gap: 0.5rem; }
+.time { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.timer small { color: var(--muted); }
+.dot { align-self: center; width: 0.75rem; height: 0.75rem; background: var(--border-hover); border-radius: 50%; }
+[data-state='recording'] .dot { background: var(--danger); animation: blink 1s ease-in-out infinite; }
+@keyframes blink { 50% { opacity: 0.3; } }
+
+.meter { height: 0.5rem; overflow: hidden; background: var(--line); border-radius: 999px; }
+.meter-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--success-fg), var(--accent)); transition: width 0.08s linear; }
+.meter-fill.hot { background: var(--danger); }
+
+.recorder-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.record,
+.record:hover:not(:disabled) { background: var(--danger); }
+.record:hover:not(:disabled) { background: var(--danger-hover); box-shadow: 0 4px 12px #b42a2a40; }
+.round { width: 0.75rem; height: 0.75rem; background: white; border-radius: 50%; }
+.stop { background: var(--blue-800); }
+.square { width: 0.7rem; height: 0.7rem; background: white; border-radius: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-state='recording'] .dot { animation: none; }
+}

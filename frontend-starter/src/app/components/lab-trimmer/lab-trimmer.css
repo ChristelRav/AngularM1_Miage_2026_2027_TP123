@@ -1,0 +1,21 @@
+.pick { margin: 0 0 0.75rem; }
+
+.waveform {
+  display: block;
+  width: 100%;
+  height: 5.5rem;
+  margin-top: 0.25rem;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.bounds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.9rem; margin-top: 0.75rem; }
+.bounds label { display: grid; align-content: start; gap: 0.3rem; margin: 0; font-size: 0.82rem; }
+.control-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.bounds output { font-weight: 700; color: var(--primary-fg); }
+
+@container (max-width: 420px) {
+  .bounds { grid-template-columns: minmax(0, 1fr); }
+}

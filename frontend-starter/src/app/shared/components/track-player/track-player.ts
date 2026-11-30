@@ -12,7 +12,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { EQ_FREQUENCIES } from '../../models/audio-settings.model';
+import { DEFAULT_AUDIO_SETTINGS, EQ_FREQUENCIES } from '../../models/audio-settings.model';
 import { AudioContextService } from '../../services/audio-context.service';
 import { EqualizerService } from '../../services/equalizer.service';
 import { ThemeService } from '../../services/theme.service';
@@ -51,6 +51,15 @@ export class TrackPlayerComponent {
   readonly label = input.required<string>();
   /** Emitted when the track reaches its end (used by playlists to go to the next track). */
   readonly ended = output<void>();
+  /**
+   * true (default): the user's equalizer and key apply, with the button and the panel to change them.
+   * false (Music Lab): no equalizer control, and the original sound (flat bands, original key).
+   */
+  readonly listeningSettings = input(true);
+  /** Settings heard in this player: the user's, or the neutral sound when listeningSettings is false. */
+  private readonly appliedSettings = computed(() =>
+    this.listeningSettings() ? this.equalizer.settings() : DEFAULT_AUDIO_SETTINGS,
+  );
 
   private readonly audioContext = inject(AudioContextService);
   private readonly destroyRef = inject(DestroyRef);
@@ -101,7 +110,7 @@ export class TrackPlayerComponent {
       this.analyser.smoothingTimeConstant = 0.8;
       this.frequencies = new Uint8Array(this.analyser.frequencyBinCount);
       // Shelves on the two ends (everything below 31 Hz / above 16 kHz), peaks in between.
-      const bands = this.equalizer.settings().bands;
+      const bands = this.appliedSettings().bands;
       this.filters = EQ_FREQUENCIES.map(
         (frequency, i) =>
           new BiquadFilterNode(context, {
@@ -126,14 +135,14 @@ export class TrackPlayerComponent {
 
     // Live key change (the pitch shifter cross-fades internally: no click).
     effect(() => {
-      const pitch = this.equalizer.settings().pitch;
+      const pitch = this.appliedSettings().pitch;
       if (!this.graphReady() || !this.pitchShifter) return;
       this.pitchShifter.parameters.get('semitones')?.setValueAtTime(pitch, this.audioContext.get().currentTime);
     });
 
     // Live equalizer: each change of the settings moves the filter gains smoothly.
     effect(() => {
-      const bands = this.equalizer.settings().bands;
+      const bands = this.appliedSettings().bands;
       if (!this.graphReady()) return;
       const now = this.audioContext.get().currentTime;
       this.filters.forEach((filter, i) => filter.gain.setTargetAtTime(bands[i] ?? 0, now, EQ_SMOOTHING));
@@ -246,7 +255,7 @@ export class TrackPlayerComponent {
     if (!loaded || this.destroyed || !this.source || !this.filters.length) return;
     const context = this.audioContext.get();
     this.pitchShifter = new AudioWorkletNode(context, 'pitch-shifter', {
-      parameterData: { semitones: this.equalizer.settings().pitch },
+      parameterData: { semitones: this.appliedSettings().pitch },
     });
     this.source.disconnect(this.filters[0]);
     this.source.connect(this.pitchShifter).connect(this.filters[0]);

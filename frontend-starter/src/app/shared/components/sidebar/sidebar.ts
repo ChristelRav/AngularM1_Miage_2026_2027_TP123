@@ -66,7 +66,6 @@ export class SidebarComponent {
       links: [
         { path: '/tracks', label: 'Backing Tracks', icon: 'music' },
         { path: '/playlists', label: 'Playlists', icon: 'list-music' },
-        { path: '/albums', label: 'Albums', icon: 'disc', soon: true },
       ],
     },
     {

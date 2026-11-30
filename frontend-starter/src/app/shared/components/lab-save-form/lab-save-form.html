@@ -1,0 +1,25 @@
+<form class="save-form" (submit)="$event.preventDefault(); submit()">
+  <label>
+    Titre de la nouvelle musique
+    <input
+      [ngModel]="title()"
+      (ngModelChange)="title.set($event)"
+      name="title"
+      maxlength="200"
+      [disabled]="saving() || disabled()"
+      placeholder="Ma composition"
+    />
+  </label>
+  <button type="submit" [disabled]="saving() || disabled() || !title().trim()">
+    @if (saving()) {
+      <span class="spinner" aria-hidden="true"></span>Enregistrement…
+    } @else {
+      <app-icon name="save" />Enregistrer dans mes créations
+    }
+  </button>
+</form>
+@if (result(); as message) {
+  <p [class]="message.ok ? 'save-ok' : 'error'" role="status">
+    <app-icon [name]="message.ok ? 'check' : 'alert'" />{{ message.message }}
+  </p>
+}

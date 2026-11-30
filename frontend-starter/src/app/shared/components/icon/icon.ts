@@ -39,7 +39,9 @@ export type IconName =
   | 'send'
   | 'search'
   | 'sliders'
-  | 'list-plus';
+  | 'list-plus'
+  | 'scissors'
+  | 'mic';
 
 /** Inline stroke icon that inherits the surrounding text color and size. */
 @Component({
@@ -209,6 +211,16 @@ export type IconName =
         }
         @case ('list-plus') {
           <path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6" />
+        }
+        @case ('scissors') {
+          <circle cx="6" cy="6" r="3" />
+          <path d="M8.12 8.12 12 12M20 4 8.12 15.88" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M14.8 14.8 20 20" />
+        }
+        @case ('mic') {
+          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3" />
         }
         @case ('alert') {
           <circle cx="12" cy="12" r="10" />

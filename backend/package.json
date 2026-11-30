@@ -7,6 +7,7 @@
         "start:local": "node src/server.js",
         "migrate:tracks-access": "node --env-file=.env src/scripts/migrate-tracks-access.js",
         "migrate:track-categories": "node --env-file=.env src/scripts/migrate-track-categories.js",
+        "migrate:tracks-source": "node --env-file=.env src/scripts/migrate-tracks-source.js",
         "test": "node --test"
     },
     "dependencies": {

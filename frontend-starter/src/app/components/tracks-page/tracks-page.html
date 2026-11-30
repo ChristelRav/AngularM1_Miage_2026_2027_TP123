@@ -93,6 +93,20 @@
         </div>
         <button type="button" class="btn-ghost" (click)="load()"><app-icon name="refresh" />Actualiser</button>
       </div>
+      <!-- Origin of the tracks (independent from their access): all, imported files, or created in Guitar Cloud. -->
+      <div class="source-filter" role="group" aria-label="Origine des musiques">
+        @for (option of sourceOptions; track option.label) {
+          <button
+            type="button"
+            class="source-option"
+            [class.active]="source() === option.value"
+            [attr.aria-pressed]="source() === option.value"
+            (click)="setSource(option.value)"
+          >
+            {{ option.label }}
+          </button>
+        }
+      </div>
       <!-- Outside the list: reloading it (Actualiser, page change, upload, delete) keeps the music
            and the visualizer running. -->
       @if (playingTrack(); as track) {
@@ -136,6 +150,11 @@
                 <div class="track-body">
                   <h3 [id]="'track-title-' + track.id" [title]="track.title">{{ track.title }}</h3>
                   <p class="track-file" [title]="track.originalName">{{ track.originalName }}</p>
+                  @if (track.sourceType === 'CREATED') {
+                    <p class="track-origin" title="Créée dans Guitar Cloud">
+                      <app-icon name="audio-waveform" />Créée<span class="visually-hidden"> dans Guitar Cloud</span>
+                    </p>
+                  }
                   <dl class="track-meta">
                     <div>
                       <dt>Format</dt>
@@ -230,7 +249,20 @@
               </article>
             </li>
           } @empty {
-            <li class="empty">Aucune piste pour l’instant. Importez votre premier morceau !</li>
+            <li class="empty">
+              @switch (source()) {
+                @case ('CREATED') {
+                  Aucune musique enregistrée pour le moment. Les musiques que vous créerez dans Guitar Cloud
+                  apparaîtront ici.
+                }
+                @case ('IMPORTED') {
+                  Aucune musique importée pour l’instant. Importez votre premier morceau !
+                }
+                @default {
+                  Aucune piste pour l’instant. Importez votre premier morceau !
+                }
+              }
+            </li>
           }
         </ul>
       }

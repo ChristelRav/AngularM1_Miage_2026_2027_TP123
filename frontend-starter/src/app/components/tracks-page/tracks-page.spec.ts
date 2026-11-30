@@ -1,11 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
-import { firstValueFrom } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { firstValueFrom, of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Category } from '../../shared/models/category.model';
 import { Track } from '../../shared/models/track.model';
+import { AudioContextService } from '../../shared/services/audio-context.service';
 import { TracksPageComponent } from './tracks-page';
 
 describe('TracksPageComponent pagination', () => {
@@ -15,7 +18,7 @@ describe('TracksPageComponent pagination', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [TracksPageComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     fixture = TestBed.createComponent(TracksPageComponent);
     httpTesting = TestBed.inject(HttpTestingController);
@@ -105,7 +108,7 @@ describe('TracksPageComponent access menu', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [TracksPageComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     fixture = TestBed.createComponent(TracksPageComponent);
     httpTesting = TestBed.inject(HttpTestingController);
@@ -183,7 +186,7 @@ describe('TracksPageComponent categories', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       imports: [TracksPageComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])],
     });
     fixture = TestBed.createComponent(TracksPageComponent);
     httpTesting = TestBed.inject(HttpTestingController);
@@ -265,5 +268,79 @@ describe('TracksPageComponent categories', () => {
 
     expect(fixture.componentInstance.tracks()[0].categoryIds).toEqual(['rock']);
     expect(fixture.componentInstance.tracks()[0].categories?.map((c) => c.name)).toEqual(['Rock']);
+  });
+});
+
+describe('TracksPageComponent origin filter (sourceType)', () => {
+  let httpTesting: HttpTestingController;
+
+  const created = (id: string, title: string): Track => ({
+    id,
+    title,
+    originalName: `${id}.webm`,
+    mimeType: 'audio/webm',
+    size: 1024,
+    createdAt: '2026-11-30T08:00:00.000Z',
+    sourceType: 'CREATED',
+  });
+  const page = (items: Track[]) => ({ items, page: 1, limit: 5, total: items.length, pages: 1 });
+
+  const create = (route?: { source: string }) => {
+    TestBed.configureTestingModule({
+      imports: [TracksPageComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        // No Web Audio API in the test environment.
+        { provide: AudioContextService, useValue: { unlock: () => undefined, playingSource: signal(null), get: () => undefined } },
+        ...(route ? [{ provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap(route)) } }] : []),
+      ],
+    });
+    const fixture = TestBed.createComponent(TracksPageComponent);
+    httpTesting = TestBed.inject(HttpTestingController);
+    httpTesting.expectOne('/api/categories').flush([]);
+    return fixture;
+  };
+
+  afterEach(() => httpTesting.verify());
+
+  it('opens on the CREATED tracks from the link of the dashboard (?source=CREATED)', () => {
+    const fixture = create({ source: 'created' });
+    httpTesting.expectOne('/api/tracks?page=1&limit=5&source=CREATED').flush(page([created('c1', 'Ma compo')]));
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('.source-option.active')?.textContent?.trim()).toBe('Enregistrées');
+    expect(element.querySelector('.track-card h3')?.textContent).toBe('Ma compo');
+    // Short badge on the card; the full text stays available to screen readers and as a tooltip.
+    expect(element.querySelector('.track-origin')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Créée dans Guitar Cloud');
+    expect(element.querySelector('.track-origin')?.getAttribute('title')).toBe('Créée dans Guitar Cloud');
+    // Played with the existing player.
+    element.querySelector<HTMLButtonElement>('[aria-label="Lire Ma compo"]')!.click();
+    expect(httpTesting.expectOne('/api/tracks/c1/audio').request.method).toBe('GET');
+  });
+
+  it('switches between all, imported and created tracks, with a clear empty message', () => {
+    const fixture = create();
+    httpTesting.expectOne('/api/tracks?page=1&limit=5').flush(page([]));
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const option = (label: string) =>
+      [...element.querySelectorAll<HTMLButtonElement>('.source-option')].find((b) => b.textContent?.trim() === label)!;
+    expect([...element.querySelectorAll('.source-option')].map((b) => b.textContent?.trim())).toEqual(['Toutes', 'Importées', 'Enregistrées']);
+    expect(option('Toutes').getAttribute('aria-pressed')).toBe('true');
+
+    option('Enregistrées').click();
+    httpTesting.expectOne('/api/tracks?page=1&limit=5&source=CREATED').flush(page([]));
+    fixture.detectChanges();
+    expect(element.querySelector('.empty')?.textContent).toContain('Aucune musique enregistrée');
+
+    option('Importées').click();
+    httpTesting.expectOne('/api/tracks?page=1&limit=5&source=IMPORTED').flush(page([]));
+    fixture.detectChanges();
+    expect(element.querySelector('.empty')?.textContent).toContain('Aucune musique importée');
+
+    option('Toutes').click();
+    httpTesting.expectOne('/api/tracks?page=1&limit=5').flush(page([]));
   });
 });

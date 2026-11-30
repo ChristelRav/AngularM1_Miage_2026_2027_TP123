@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './shared/guards/auth.guard';
-import { AlbumsPageComponent } from './components/albums-page/albums-page';
 import { DashboardPageComponent } from './components/dashboard-page/dashboard-page';
 import { DiscoverPageComponent } from './components/discover-page/discover-page';
 import { LoginPageComponent } from './components/login-page/login-page';
@@ -29,7 +28,6 @@ export const routes: Routes = [
   { path: 'tracks', component: TracksPageComponent, canActivate: [authGuard] },
   { path: 'playlists', component: PlaylistsPageComponent, canActivate: [authGuard] },
   { path: 'playlists/:id', component: PlaylistPageComponent, canActivate: [authGuard] },
-  { path: 'albums', component: AlbumsPageComponent, canActivate: [authGuard] },
   // Outils
   //{ path: 'visualizer', component: VisualizerPageComponent, canActivate: [authGuard] },
   { path: 'music-lab', component: MusicLabPageComponent, canActivate: [authGuard] },

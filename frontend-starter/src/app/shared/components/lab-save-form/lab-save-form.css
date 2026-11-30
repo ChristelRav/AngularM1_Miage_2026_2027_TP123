@@ -1,0 +1,20 @@
+:host { display: block; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+
+.save-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
+.save-form label { flex: 1 1 14rem; margin: 0; }
+.save-form input { width: 100%; min-width: 0; }
+.save-form button { flex-shrink: 0; }
+
+.save-ok,
+.error { display: flex; align-items: center; gap: 0.45rem; margin: 0.6rem 0 0; font-size: 0.88rem; }
+.save-ok { padding: 0.6rem 0.8rem; color: var(--success-fg); background: var(--success-bg); border-radius: 10px; }
+
+.spinner {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

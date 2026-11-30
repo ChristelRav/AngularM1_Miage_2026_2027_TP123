@@ -6,6 +6,12 @@ export interface Acces {
   accesName: string;
 }
 
+/**
+ * Origin of a track, independent from its access (privé / public / friendly):
+ * IMPORTED from an audio file, or CREATED by the user in Guitar Cloud.
+ */
+export type TrackSource = 'CREATED' | 'IMPORTED';
+
 export interface Track {
   id: string;
   title: string;
@@ -15,6 +21,8 @@ export interface Track {
   createdAt: string;
   coverUrl?: string | null;
   accesId?: Acces | null;
+  /** Sent by the API for the user's own tracks; old tracks are IMPORTED. */
+  sourceType?: TrackSource;
   /** Ids stored in the track document (`tracks.categoryIds`); empty for tracks without categories. */
   categoryIds?: string[];
   /** The same categories with their details (name, type, image), sent by the API for display. */

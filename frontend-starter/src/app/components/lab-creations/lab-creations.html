@@ -1,0 +1,81 @@
+<div class="row">
+  <div class="card-header">
+    <span class="card-icon"><app-icon name="audio-waveform" /></span>
+    <h2>Mes créations</h2>
+    @if (!loading()) {
+      <span class="count">{{ total() }}</span>
+    }
+  </div>
+  <a class="manage" routerLink="/tracks" [queryParams]="{ source: 'CREATED' }">
+    Gérer dans Backing Tracks<app-icon name="arrow-right" />
+  </a>
+</div>
+<p class="subtitle">Les musiques que vous avez produites dans le Music Lab. Elles sont privées par défaut ; changez leur accès ou ajoutez-les à une playlist depuis Backing Tracks.</p>
+
+@if (current(); as track) {
+  <section class="now-playing" aria-live="polite" [attr.aria-label]="'En lecture : ' + track.title">
+    <div class="now-head">
+      <span class="now-text"><small>En lecture</small><b [title]="track.title">{{ track.title }}</b></span>
+      <button type="button" class="btn-icon btn-ghost" (click)="stop()" aria-label="Arrêter la lecture"><app-icon name="x" /></button>
+    </div>
+    <app-track-player [src]="audioUrl()" [label]="track.title" [listeningSettings]="false" />
+  </section>
+}
+
+@if (error(); as message) {
+  <p class="error" role="alert">
+    <app-icon name="alert" />{{ message }}
+    <button type="button" class="btn-ghost retry" (click)="load()">Réessayer</button>
+  </p>
+}
+
+@if (loading()) {
+  <p class="muted">Chargement…</p>
+} @else {
+  <ul class="creations" aria-label="Mes créations">
+    @for (track of items(); track track.id) {
+      <li class="creation" [class.playing]="current()?.id === track.id">
+        <span class="creation-icon" aria-hidden="true"><app-icon name="audio-waveform" /></span>
+        <span class="creation-text">
+          <b [title]="track.title">{{ track.title }}</b>
+          <small>
+            <span class="badge">{{ track.mimeType | audioFormat }}</span>
+            {{ track.size | fileSize }} · {{ track.createdAt | shortDate }}
+            @if (track.accesId) {
+              · accès {{ track.accesId.accesName }}
+            }
+          </small>
+        </span>
+        <button
+          type="button"
+          class="btn-icon"
+          (click)="play(track)"
+          [disabled]="loadingId() === track.id"
+          [attr.aria-label]="'Lire ' + track.title"
+        >
+          @if (loadingId() === track.id) {
+            <span class="spinner" aria-hidden="true"></span>
+          } @else {
+            <app-icon name="play" />
+          }
+        </button>
+      </li>
+    } @empty {
+      <li class="empty">
+        Aucune création pour l’instant. Superposez, découpez ou enregistrez une musique avec les outils ci-dessus,
+        puis cliquez sur « Enregistrer dans mes créations ».
+      </li>
+    }
+  </ul>
+  @if (pages() > 1) {
+    <div class="pager">
+      <button type="button" class="btn-ghost small" (click)="go(page() - 1)" [disabled]="page() <= 1">
+        <app-icon name="chevron-left" />Précédent
+      </button>
+      <span>Page {{ page() }} / {{ pages() }}</span>
+      <button type="button" class="btn-ghost small" (click)="go(page() + 1)" [disabled]="page() >= pages()">
+        Suivant<app-icon name="chevron-right" />
+      </button>
+    </div>
+  }
+}

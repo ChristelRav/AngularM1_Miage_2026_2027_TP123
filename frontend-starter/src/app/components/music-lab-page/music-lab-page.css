@@ -1,55 +1,161 @@
-h2 { font-size: 1rem; }
-.soon-title { margin-top: 1.5rem; }
-.hint { margin: 0 0 0.75rem; }
+/* One accent color per tool, used by its card, its icon and its open space. */
+[data-tool='superposition'] { --tool: var(--primary-fg); }
+[data-tool='decoupage'] { --tool: #d99a2b; }
+[data-tool='enregistrement'] { --tool: #e0546b; }
 
-.lab-grid {
+.section-title { margin: 0.25rem 0 0.9rem; font-size: 1.05rem; }
+
+/* ---------- Home: the tool cards ---------- */
+.tool-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 0.75rem;
-  margin: 0.75rem 0 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin: 0 0 1.5rem;
   padding: 0;
   list-style: none;
 }
+.tool-grid li { animation: rise 0.35s ease both; animation-delay: var(--delay, 0ms); }
 
-.lab-card {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
+.tool-card,
+.tool-card:hover:not(:disabled) {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 0.6rem;
+  width: 100%;
   height: 100%;
-  padding: 0.9rem 1rem;
+  padding: 1.4rem 1.4rem 1.2rem;
+  overflow: hidden;
+  font: inherit;
+  text-align: left;
   color: var(--text);
-  text-decoration: none;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  background: var(--surface);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
-.lab-card.available:hover,
-.lab-card.available:focus-visible { color: var(--text); border-color: var(--primary-fg); box-shadow: var(--shadow-hover); }
-.lab-card.soon { opacity: 0.7; border-style: dashed; }
+/* A soft halo of the tool color in the corner. */
+.tool-card::before {
+  content: '';
+  position: absolute;
+  top: -3.5rem;
+  right: -3.5rem;
+  width: 9rem;
+  height: 9rem;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tool) 22%, transparent), transparent 70%);
+  transition: transform 0.3s ease;
+}
+.tool-card:hover:not(:disabled),
+.tool-card:focus-visible {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--tool) 55%, var(--card-border));
+  box-shadow: 0 14px 32px color-mix(in srgb, var(--tool) 22%, transparent);
+}
+.tool-card:hover::before { transform: scale(1.25); }
+.tool-card:focus-visible { outline: 2px solid var(--tool); outline-offset: 3px; }
+.tool-card:active:not(:disabled) { transform: translateY(-1px); }
 
-.lab-icon {
+.tool-icon {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 2.6rem;
-  height: 2.6rem;
-  font-size: 1.2rem;
-  color: var(--primary-fg);
-  background: var(--primary-soft);
-  border-radius: 10px;
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.4rem;
+  color: var(--tool);
+  background: color-mix(in srgb, var(--tool) 14%, var(--surface));
+  border-radius: 14px;
 }
-.lab-text { display: grid; flex: 1; gap: 0.15rem; min-width: 0; }
-.lab-text small { font-size: 0.8rem; color: var(--muted); }
-.lab-arrow { color: var(--primary-fg); }
-
-.badge-soon {
-  flex-shrink: 0;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.68rem;
+.tool-title { font-size: 1.15rem; font-weight: 800; }
+.tool-description { font-size: 0.88rem; line-height: 1.45; color: var(--muted); }
+.tool-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: auto;
+  padding-top: 0.4rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--tool);
+}
+.tool-open app-icon { transition: transform 0.2s ease; }
+.tool-card:hover .tool-open app-icon { transform: translateX(4px); }
+
+/* ---------- Open tool ---------- */
+.workspace-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.back { gap: 0.3rem; padding: 0.5rem 0.9rem; }
+
+.switcher {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
   background: var(--primary-soft);
-  border-radius: 999px;
+  border-radius: 12px;
+}
+.switch,
+.switch:hover:not(:disabled) {
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.85rem;
+  color: var(--primary-soft-fg);
+  background: transparent;
+  border-radius: 9px;
+  box-shadow: none;
+}
+.switch:hover:not(.active) { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.switch.active,
+.switch.active:hover { color: var(--text); background: var(--surface); box-shadow: var(--shadow-hover); }
+.switch.active app-icon { color: var(--tool); }
+
+.workspace {
+  margin-bottom: 1.5rem;
+  border-top: 4px solid var(--tool);
+  scroll-margin-top: calc(var(--topbar-height, 4rem) + 1rem);
+  animation: open 0.3s ease both;
+}
+.workspace-head { align-items: flex-start; gap: 0.9rem; margin-bottom: 1.1rem; }
+.workspace-text { min-width: 0; }
+.workspace-text h2 { margin: 0; outline: none; }
+.workspace-text p { margin: 0.2rem 0 0; font-size: 0.9rem; color: var(--muted); }
+
+.creations-card { animation: rise 0.35s ease both; animation-delay: 0.15s; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes open {
+  from { opacity: 0; transform: translateY(12px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 900px) {
+  .tool-grid { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
+  .tool-card { grid-template-columns: auto minmax(0, 1fr); column-gap: 1rem; }
+  .tool-card .tool-icon { grid-row: span 3; }
+}
+@media (max-width: 560px) {
+  .workspace-bar { flex-direction: column; align-items: stretch; }
+  .switcher { justify-content: stretch; }
+  .switch { flex: 1; justify-content: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tool-grid li,
+  .workspace,
+  .creations-card { animation: none; }
+  .tool-card,
+  .tool-card::before,
+  .tool-open app-icon { transition: none; }
+  .tool-card:hover:not(:disabled) { transform: none; }
 }

@@ -1,0 +1,49 @@
+<p class="tool-intro">Enregistrez votre guitare ou tout autre instrument avec le micro, réécoutez, puis gardez la prise.</p>
+
+@if (!supported) {
+  <p class="error" role="alert"><app-icon name="alert" />Votre navigateur ne permet pas d’enregistrer le son.</p>
+} @else {
+  <div class="recorder" [attr.data-state]="state()">
+    <div class="timer" aria-live="polite">
+      <span class="dot" aria-hidden="true"></span>
+      <span class="time">{{ elapsedLabel() }}</span>
+      <small>/ {{ maxLabel }} max</small>
+    </div>
+    @if (state() === 'recording') {
+      <div class="meter" role="meter" aria-label="Niveau d’entrée" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="(level() * 100).toFixed(0)">
+        <span class="meter-fill" [style.width.%]="level() * 100" [class.hot]="level() > 0.95"></span>
+      </div>
+    }
+    <div class="recorder-actions">
+      @switch (state()) {
+        @case ('recording') {
+          <button type="button" class="stop" (click)="stop()"><span class="square" aria-hidden="true"></span>Arrêter</button>
+        }
+        @case ('requesting') {
+          <button type="button" disabled><span class="spinner" aria-hidden="true"></span>Autorisation du micro…</button>
+        }
+        @case ('recorded') {
+          <button type="button" class="btn-ghost" (click)="discard()"><app-icon name="refresh" />Recommencer</button>
+        }
+        @default {
+          <button type="button" class="record" (click)="start()"><span class="round" aria-hidden="true"></span>Démarrer l’enregistrement</button>
+        }
+      }
+    </div>
+  </div>
+  @if (error(); as message) {
+    <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+  }
+}
+
+@if (previewUrl()) {
+  <div class="preview">
+    <app-track-player [src]="previewUrl()" label="Pré-écoute de l’enregistrement" [listeningSettings]="false" />
+  </div>
+  <app-lab-save-form
+    [defaultTitle]="defaultTitle()"
+    [saving]="saving()"
+    [result]="saveResult()"
+    (save)="saveRecording($event)"
+  />
+}

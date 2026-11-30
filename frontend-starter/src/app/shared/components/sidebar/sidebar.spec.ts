@@ -7,7 +7,7 @@ import { SidebarComponent } from './sidebar';
 @Component({ template: '' })
 class EmptyPageComponent {}
 
-const PATHS = ['discover', 'dashboard', 'search', 'tracks', 'playlists', 'albums', 'music-lab'];
+const PATHS = ['discover', 'dashboard', 'search', 'tracks', 'playlists', 'music-lab'];
 
 describe('SidebarComponent', () => {
   let fixture: ComponentFixture<SidebarComponent>;
@@ -33,7 +33,7 @@ describe('SidebarComponent', () => {
     expect(sections).toEqual([
       { title: 'Accueil', links: ['Découvrir', 'Dashboard'] },
       { title: 'Recherche', links: ['Rechercher'] },
-      { title: 'Bibliothèque', links: ['Backing Tracks', 'Playlists', 'Albums'] },
+      { title: 'Bibliothèque', links: ['Backing Tracks', 'Playlists'] },
       { title: 'Outils', links: ['Music Lab'] },
     ]);
     // Profile, theme and logout stay in the top bar only.
@@ -52,10 +52,11 @@ describe('SidebarComponent', () => {
     }
   });
 
-  it('marks the pages without backend as "Bientôt"', () => {
+  it('marks no page as "Bientôt" (Albums were abandoned)', () => {
     const soon = [...element.querySelectorAll('a')]
       .filter((link) => link.querySelector('.soon'))
       .map((link) => link.getAttribute('href'));
-    expect(soon).toEqual(['/albums']);
+    // Albums were abandoned: no page is marked as coming soon any more.
+    expect(soon).toEqual([]);
   });
 });

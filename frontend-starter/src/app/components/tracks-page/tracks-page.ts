@@ -1,6 +1,7 @@
 import { HttpEventType } from '@angular/common/http';
-import { Component, computed, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 import { IconComponent } from '../../shared/components/icon/icon';
 import { MatDialog } from '@angular/material/dialog';
 import { MatPaginatorIntl, MatPaginatorModule, PageEvent } from '@angular/material/paginator';
@@ -17,7 +18,7 @@ import {
   TrackCategoriesDialogData,
 } from '../../shared/components/track-categories-dialog/track-categories-dialog';
 import { Category } from '../../shared/models/category.model';
-import { Acces, Track } from '../../shared/models/track.model';
+import { Acces, Track, TrackSource } from '../../shared/models/track.model';
 import { CategoryService } from '../../shared/services/category.service';
 import { AudioFormatPipe, FileSizePipe, ShortDatePipe } from '../../shared/pipes/track-format.pipes';
 import { AudioContextService } from '../../shared/services/audio-context.service';
@@ -107,9 +108,41 @@ export class TracksPageComponent implements OnDestroy {
   readonly deletingIds = signal<ReadonlySet<string>>(new Set());
   private coverLoadVersion = 0;
 
+  /** Origin filter of "Mes pistes" (null: every track), kept in the URL: `/tracks?source=CREATED`. */
+  readonly source = signal<TrackSource | null>(null);
+  readonly sourceOptions: readonly { value: TrackSource | null; label: string }[] = [
+    { value: null, label: 'Toutes' },
+    { value: 'IMPORTED', label: 'Importées' },
+    { value: 'CREATED', label: 'Enregistrées' },
+  ];
+  private filterReady = false;
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+
   constructor() {
-    this.load();
+    // The query parameter gives the first filter (link of the dashboard), then follows the URL.
+    const subscription = this.route.queryParamMap.subscribe((params) => {
+      const raw = params.get('source')?.toUpperCase();
+      const source: TrackSource | null = raw === 'CREATED' || raw === 'IMPORTED' ? raw : null;
+      // Already shown (e.g. the URL was just updated by setSource): nothing to reload.
+      if (this.filterReady && source === this.source()) return;
+      this.filterReady = true;
+      this.source.set(source);
+      this.page.set(1);
+      this.load();
+    });
+    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
     this.loadCategories();
+  }
+
+  /** Changes the origin filter and keeps it in the URL (so that it can be bookmarked or linked). */
+  setSource(source: TrackSource | null): void {
+    if (source === this.source()) return;
+    this.source.set(source);
+    this.go(1);
+    this.router
+      .navigate([], { relativeTo: this.route, queryParams: { source }, queryParamsHandling: 'merge', replaceUrl: true })
+      .catch((error: unknown) => console.error('[TracksPage] URL du filtre non mise à jour', error));
   }
 
   loadCategories(): void {
@@ -161,7 +194,7 @@ export class TracksPageComponent implements OnDestroy {
     this.clearCoverUrls();
     this.loading.set(true);
     this.error.set(null);
-    this.service.list(this.page(), this.limit()).subscribe({
+    this.service.list(this.page(), this.limit(), this.source() ?? undefined).subscribe({
       next: (response) => {
         console.debug('[TracksPage] Pistes chargées', response.items.length);
         this.tracks.set(response.items);

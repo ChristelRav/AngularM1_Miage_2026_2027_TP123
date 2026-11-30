@@ -218,3 +218,49 @@
 
 /* Second import mode: a gold accent on top sets it apart from the single import card. */
 .batch-card { border-top: 3px solid var(--accent); }
+
+/* ---------- Origin filter of "Mes pistes" (Toutes / Importées / Enregistrées) ---------- */
+.source-filter {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0.25rem;
+  background: var(--primary-soft);
+  border-radius: 10px;
+}
+.source-option,
+.source-option:hover:not(:disabled) {
+  padding: 0.35rem 0.8rem;
+  font-size: 0.82rem;
+  color: var(--primary-soft-fg);
+  background: transparent;
+  border-radius: 7px;
+  box-shadow: none;
+}
+.source-option:hover:not(.active) { background: color-mix(in srgb, var(--surface) 50%, transparent); }
+.source-option.active,
+.source-option.active:hover { color: var(--text); background: var(--surface); box-shadow: var(--shadow-hover); }
+
+/* Track created in Guitar Cloud (sourceType CREATED). */
+.track-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: -0.35rem 0 0.5rem;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--success-fg);
+  background: var(--success-bg);
+  border-radius: 999px;
+}
+.track-origin { white-space: nowrap; }
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

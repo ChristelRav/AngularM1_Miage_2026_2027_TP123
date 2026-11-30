@@ -2,7 +2,8 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { catchError, throwError } from 'rxjs';
 import { Page } from '../models/page.model';
-import { Acces, Track } from '../models/track.model';
+import { Acces, Track, TrackSource } from '../models/track.model';
+import { TrackStats } from '../models/track-stats.model';
 import { httpErrorMessage } from '../utils/http-error';
 
 /** Encapsulates all HTTP operations for backing tracks. */
@@ -10,9 +11,25 @@ import { httpErrorMessage } from '../utils/http-error';
 export class TrackService {
   private readonly http = inject(HttpClient);
 
-  list(page = 1, limit = 5) {
+  /**
+   * `source` keeps only the CREATED or the IMPORTED tracks; all tracks without it.
+   * `categoryIds` keeps the tracks having at least one of these categories (none: no filter).
+   */
+  list(page = 1, limit = 5, source?: TrackSource, categoryIds: readonly string[] = []) {
     return this.http.get<Page<Track>>('/api/tracks', {
-      params: { page, limit },
+      params: {
+        page,
+        limit,
+        ...(source ? { source } : {}),
+        ...(categoryIds.length ? { categoryIds } : {}),
+      },
+    });
+  }
+
+  /** Dashboard numbers, computed by the server for all tracks or only the given categories. */
+  stats(categoryIds: readonly string[] = []) {
+    return this.http.get<TrackStats>('/api/tracks/stats', {
+      params: categoryIds.length ? { categoryIds } : {},
     });
   }
 

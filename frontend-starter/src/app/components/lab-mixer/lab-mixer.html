@@ -1,0 +1,94 @@
+<p class="tool-intro">Choisissez au moins deux musiques de votre bibliothèque, réglez le volume et le départ de chacune, puis écoutez le résultat.</p>
+
+@if (libraryError(); as message) {
+  <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+} @else {
+  <label class="add">
+    Ajouter une piste ({{ layers().length }} / {{ maxLayers }})
+    <select
+      #picker
+      (change)="addTrack(picker.value); picker.value = ''"
+      [disabled]="layers().length >= maxLayers || !library().length"
+    >
+      <option value="">{{ library().length ? '— Choisir une musique —' : 'Aucune musique dans votre bibliothèque' }}</option>
+      @for (track of library(); track track.id) {
+        <option [value]="track.id">{{ track.title }}</option>
+      }
+    </select>
+  </label>
+}
+
+<ol class="layers" aria-label="Pistes superposées">
+  @for (layer of layers(); track layer.key; let i = $index) {
+    <li class="layer" [attr.data-status]="layer.status">
+      <div class="layer-head">
+        <span class="layer-number">{{ i + 1 }}</span>
+        <b class="layer-title" [title]="layer.track.title">{{ layer.track.title }}</b>
+        <span class="layer-length">
+          @switch (layer.status) {
+            @case ('loading') { Chargement… }
+            @case ('error') { <span class="error-text">Lecture impossible</span> }
+            @default { {{ format(layer.audio ? layer.audio.channels[0].length / layer.audio.sampleRate : 0) }} }
+          }
+        </span>
+        <button type="button" class="btn-icon btn-ghost tiny" (click)="removeLayer(layer.key)" [attr.aria-label]="'Retirer ' + layer.track.title">
+          <app-icon name="x" />
+        </button>
+      </div>
+      <div class="layer-controls">
+        <label>
+          <span class="control-head">Volume <output>{{ (layer.gain * 100).toFixed(0) }} %</output></span>
+          <input type="range" min="0" max="150" step="5" [value]="layer.gain * 100" (input)="setGain(layer.key, $any($event.target).valueAsNumber)" />
+        </label>
+        <label>
+          <span class="control-head">Départ (s)</span>
+          <input
+            type="number"
+            min="0"
+            step="0.1"
+            [value]="layer.offset"
+            (change)="setOffset(layer.key, $any($event.target).valueAsNumber)"
+          />
+        </label>
+      </div>
+    </li>
+  } @empty {
+    <li class="empty">Aucune piste pour l’instant.</li>
+  }
+</ol>
+
+@if (layers().length) {
+  <div class="tool-actions">
+    <span class="summary">
+      Durée du résultat : <b>{{ format(totalDuration()) }}</b>
+      @if (tooLong()) {
+        <span class="error-text">: 8 minutes au maximum</span>
+      }
+    </span>
+    <button type="button" (click)="preview()" [disabled]="!ready() || tooLong() || mixing()">
+      @if (mixing()) {
+        <span class="spinner" aria-hidden="true"></span>Mixage…
+      } @else {
+        <app-icon name="play" />{{ result() ? 'Réécouter' : 'Pré-écouter le mixage' }}
+      }
+    </button>
+  </div>
+  @if (layers().length < 2) {
+    <p class="hint">Ajoutez au moins une deuxième piste.</p>
+  }
+}
+@if (mixError(); as message) {
+  <p class="error" role="alert"><app-icon name="alert" />{{ message }}</p>
+}
+
+@if (previewUrl()) {
+  <div class="preview">
+    <app-track-player [src]="previewUrl()" label="Pré-écoute de la superposition" [listeningSettings]="false" />
+  </div>
+  <app-lab-save-form
+    [defaultTitle]="defaultTitle()"
+    [saving]="saving()"
+    [result]="saveResult()"
+    (save)="saveMix($event)"
+  />
+}

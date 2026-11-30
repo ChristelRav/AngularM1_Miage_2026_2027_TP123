@@ -1,40 +1,70 @@
-<section>
+<section class="lab">
   <div class="hero">
     <p class="eyebrow">OUTILS</p>
     <h1>Music Lab</h1>
-    <p>Le laboratoire de Guitar Cloud : outils et expérimentations musicales.</p>
+    <p>Créez vos propres musiques à partir de votre bibliothèque ou de votre instrument. Chaque création rejoint vos backing tracks.</p>
   </div>
 
-  <article class="card">
-    <h2>Disponible</h2>
-    <ul class="lab-grid">
-      <li>
-        <a class="lab-card available" routerLink="/visualizer">
-          <span class="lab-icon"><app-icon name="audio-waveform" /></span>
-          <span class="lab-text">
-            <b>Visualiseur audio</b>
-            <small>Fond animé MilkDrop qui suit le rythme de vos morceaux.</small>
-          </span>
-          <app-icon class="lab-arrow" name="arrow-right" />
-        </a>
-      </li>
-    </ul>
+  @if (activeTool(); as tool) {
+    <!-- One tool at a time, in its own space. -->
+    <div class="workspace-bar">
+      <button type="button" class="btn-ghost back" (click)="back()">
+        <app-icon name="chevron-left" />Tous les outils
+      </button>
+      <div class="switcher" role="group" aria-label="Changer d’outil">
+        @for (other of tools; track other.id) {
+          <button
+            type="button"
+            class="switch"
+            [class.active]="other.id === tool.id"
+            [attr.aria-pressed]="other.id === tool.id"
+            [attr.data-tool]="other.id"
+            (click)="open(other.id)"
+          >
+            <app-icon [name]="other.icon" />{{ other.title }}
+          </button>
+        }
+      </div>
+    </div>
 
-    <h2 class="soon-title">En préparation</h2>
-    <p class="hint">Ces outils ne sont pas encore développés : ils sont listés ici pour donner un aperçu du laboratoire.</p>
-    <ul class="lab-grid">
-      @for (idea of ideas; track idea.name) {
-        <li>
-          <div class="lab-card soon" aria-disabled="true">
-            <span class="lab-icon"><app-icon [name]="idea.icon" /></span>
-            <span class="lab-text">
-              <b>{{ idea.name }}</b>
-              <small>{{ idea.description }}</small>
-            </span>
-            <span class="badge-soon">Bientôt</span>
-          </div>
+    <article class="card workspace" [attr.data-tool]="tool.id" aria-labelledby="lab-workspace-title">
+      <div class="card-header workspace-head">
+        <span class="tool-icon" aria-hidden="true"><app-icon [name]="tool.icon" /></span>
+        <div class="workspace-text">
+          <h2 id="lab-workspace-title" tabindex="-1">{{ tool.title }}</h2>
+          <p>{{ tool.description }}</p>
+        </div>
+      </div>
+      @switch (tool.id) {
+        @case ('superposition') {
+          <app-lab-mixer (saved)="onSaved($event)" />
+        }
+        @case ('decoupage') {
+          <app-lab-trimmer (saved)="onSaved($event)" />
+        }
+        @case ('enregistrement') {
+          <app-lab-recorder (saved)="onSaved($event)" />
+        }
+      }
+    </article>
+  } @else {
+    <!-- Home: one card per tool. -->
+    <h2 class="section-title">Choisissez un outil</h2>
+    <ul class="tool-grid" aria-label="Outils du Music Lab">
+      @for (tool of tools; track tool.id; let i = $index) {
+        <li [style.--delay]="i * 60 + 'ms'">
+          <button type="button" class="tool-card" [attr.data-tool]="tool.id" (click)="open(tool.id)">
+            <span class="tool-icon" aria-hidden="true"><app-icon [name]="tool.icon" /></span>
+            <span class="tool-title">{{ tool.title }}</span>
+            <span class="tool-description">{{ tool.description }}</span>
+            <span class="tool-open">Ouvrir<app-icon name="arrow-right" /></span>
+          </button>
         </li>
       }
     </ul>
+  }
+
+  <article class="card creations-card" id="lab-creations" aria-label="Mes créations">
+    <app-lab-creations />
   </article>
 </section>
