@@ -1,4 +1,7 @@
-# Description
+# Participant
+Travail en binôme :
+RAMAROSANDRATANA Johary Ny Aina Nirina - 22612354
+RAVELOMANANA Herimalala Mihary Christelle - 22612708
 
 # Fonctionnalité de base
 - Mettre ces musiques dans l'application en mettant
@@ -35,4 +38,3 @@ les playlists peut etre partager entre utilisateur
 
 
 # lien video
-https://drive.google.com/file/d/1NtTaSEGOdwo7jTFEK6UkK1DYCifuaJ8r/view?usp=sharing
