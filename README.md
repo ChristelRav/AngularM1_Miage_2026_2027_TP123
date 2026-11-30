@@ -1,62 +1,29 @@
-# Guitar Practice Cloud — package étudiant
+# Description
 
-Ce dépôt contient uniquement les ressources nécessaires aux trois TP :
-`backend/` et `frontend-starter/`, ainsi que les sujets et documents utiles.
+# Fonctionnalité de base
+-Mettre ces musiques dans l'application en mettant
+    .Son titre
+    .Le fichier mp3
+    .Une image de couverture
+    .Ajouter les catégories
 
-## Prérequis
+-Lecture des musiques uploader par l'utilisateur
+-Un mode nuit
 
-- Node.js 22 ou plus récent ;
-- un compte MongoDB Atlas par binôme ;
-- Git et un navigateur récent.
-- Un IDE de qualité
-- Recommandé : un abonnement à un 
-
-Consulter [ATLAS_SETUP.md](ATLAS_SETUP.md) pour créer la base de données.
-
-## Démarrer le backend
-
-```bash
-cd backend
-cp .env.example .env
-```
-
-Renseigner dans `.env` l’URI MongoDB Atlas et le secret JWT. Ne jamais publier
-ce fichier ni copier un secret dans le code Angular.
-
-```bash
-npm install
-npm start
-```
-
-Le backend écoute normalement sur `http://localhost:3000`.
-
-## Démarrer le frontend
-
-Dans un autre terminal :
-
-```bash
-cd frontend-starter
-npm install
-npm start
-```
-
-Ouvrir `http://localhost:4200`. Le compte de démonstration est
-`demo@example.com` / `Demo1234!`.
-
-## Documents de travail
-
-- [SUJET_ETUDIANT_TP1.md](SUJET_ETUDIANT_TP1.md), [SUJET_ETUDIANT_TP2.md](SUJET_ETUDIANT_TP2.md) et [SUJET_ETUDIANT_TP3.md](SUJET_ETUDIANT_TP3.md) : missions des trois séances ;
-- [API_CONTRACT.md](API_CONTRACT.md) : endpoints, authentification et formats échangés ;
-- [RAPPORT_IA_MODELE.md](RAPPORT_IA_MODELE.md) : modèle de compte rendu.
-- [CONSEILS_POUR_UTIISER_ASSISTANT_AI.md](CONSEILS_POUR_UTIISER_ASSISTANT_AI.md) : utiliser correctement un assistant IA, quel que soit l’outil choisi.
-
-Le backend contient également ses propres consignes pour les assistants :
-[`backend/AGENTS.md`](backend/AGENTS.md), [`backend/CLAUDE.md`](backend/CLAUDE.md),
-[`backend/GEMINI.md`](backend/GEMINI.md) et
-[`backend/best-practices.md`](backend/best-practices.md). Elles couvrent
-Node.js, Express, Mongoose, MongoDB, l’authentification, Multer, les uploads,
-les logs et les tests.
-
-Les fichiers audio présents dans `frontend-starter/fichiers-audio-de-test/` sont
-des fixtures fournies pour les essais. Aucun fichier uploadé, dossier de
-dépendances (`node_modules`), fichier `.env` ou identifiant local n’est inclus.
+# Fonctionnalité ajouter 
+-Ajout d'un visualiser milkdrop
+-Ajout d'un egaliseur sur la lecture et de la modification de la tonalité
+-Ajout d'un analyseur de spectre
+-Ajout d'un systeme d'ajout d'utilisateur avec notification que une invitation a été reçu
+-Ajout des niveaus de confidentialité(Public,Private,Friendly) sur les musiques des utimisateurs:
+    .Public: tout le monde peut écouter la musique
+    .Private seul le propriétaire peut écouter
+    .Friendly seul les amis peuvent écouter
+-Ajout d'une fonctionnalité rechercher d'un ou des utilisateur et d'ecouter leur musiques qui sont public
+-Ajout d'un system de playslist sur laquelle l'utilisateur peut ajouter ses musiques mais aussi celle des autres utilisateurs(public et friendly seulement)
+les playlists peut etre partager entre utilisateur
+-Ajout d'une section decouvrir les dernireres musiques public des utilisateurs mais aussi celle les dernireres musique des amis
+-Un tableau de bord qui permet de voir:
+    .Le nombre de musique importés 
+    .Le nombre de playlist
+    .La derniere musique importer
